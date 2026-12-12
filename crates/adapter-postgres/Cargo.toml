@@ -1,0 +1,21 @@
+[package]
+name = "wowbot-adapter-postgres"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wowbot-domain.workspace = true
+wowbot-ingest-core.workspace = true
+sqlx.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+testcontainers-modules.workspace = true
+
+[lints]
+workspace = true
