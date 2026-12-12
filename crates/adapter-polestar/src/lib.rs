@@ -4,6 +4,10 @@
 mod forever_db;
 mod forever_db_dto;
 mod github;
+mod item_db;
+mod item_db_parse;
+
+pub use item_db_parse::parse_item_db;
 
 use std::time::Duration;
 
@@ -34,6 +38,7 @@ pub struct PolestarConfig {
 pub struct Polestar {
     gh: GitHub,
     api_base: Url,
+    raw_base: Url,
     repo: String,
 }
 
@@ -46,12 +51,17 @@ impl Polestar {
         Ok(Self {
             gh: GitHub::new(&cfg)?,
             api_base: cfg.api_base,
+            raw_base: cfg.raw_base,
             repo: cfg.repo,
         })
     }
 
     fn api(&self, path: &str) -> Result<Url, SourceError> {
         join(&self.api_base, &format!("repos/{}/{path}", self.repo))
+    }
+
+    fn raw(&self, path: &str) -> Result<Url, SourceError> {
+        join(&self.raw_base, &format!("{}/{path}", self.repo))
     }
 }
 
