@@ -1,2 +1,14 @@
 //! Pure domain types for the WoW Forever link bot: identifiers, game entities
 //! and the catalog the ingest produces. No I/O lives here.
+
+pub mod build;
+pub mod ids;
+pub mod money;
+pub mod versions;
+
+pub use build::{ClientBuild, ParseBuildError};
+pub use ids::{
+    AreaId, FactionId, IconFileId, ItemId, MapId, NpcId, ObjectId, QuestId, SpellId, UiMapId,
+};
+pub use money::Money;
+pub use versions::{ForeverDbVersion, ItemDbCommit, SourceVersions};
