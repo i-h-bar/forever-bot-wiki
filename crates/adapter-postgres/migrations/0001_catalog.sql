@@ -107,7 +107,7 @@ CREATE TABLE catalog.spawn (
     ui_map_id int,
     map_x_pct double precision,
     map_y_pct double precision,
-    PRIMARY KEY (kind, entity_id, n)
+    PRIMARY KEY (kind, entity_id, map_id, n)
 );
 CREATE INDEX spawn_by_ui_map ON catalog.spawn (ui_map_id);
 

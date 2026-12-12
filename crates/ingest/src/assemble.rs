@@ -180,13 +180,15 @@ pub fn assemble(
         .collect();
 
     let frames = fdb.map_frames;
-    let spawns = dedupe(fdb.spawns, "spawn", d, |s| (s.kind, s.entity_id, s.n))
-        .into_iter()
-        .map(|mut s| {
-            s.location = locate(s.map, s.x, s.y, &frames);
-            s
-        })
-        .collect();
+    let spawns = dedupe(fdb.spawns, "spawn", d, |s| {
+        (s.kind, s.entity_id, s.map, s.n)
+    })
+    .into_iter()
+    .map(|mut s| {
+        s.location = locate(s.map, s.x, s.y, &frames);
+        s
+    })
+    .collect();
 
     let zone_names: HashMap<UiMapId, String> = forever.zones.into_iter().rev().collect();
     let zones = frames
@@ -534,6 +536,18 @@ mod tests {
         assert_eq!(a.catalog.zones.len(), 1);
         assert_eq!(a.catalog.zones[0].name, "Durotar");
         assert_eq!(a.catalog.zones[0].map, MapId::new(1));
+    }
+
+    #[test]
+    fn spawn_numbers_are_per_map() {
+        // forever-db numbers spawns per (kind, id, map): npc 305 has n=1 on maps 0 and 1.
+        let mut i = fixture();
+        let mut other_map = npc_spawn(305, 1, -3850.0, -4403.5);
+        other_map.map = MapId::new(0);
+        i.fdb.spawns = vec![npc_spawn(305, 1, -9437.0, -1411.5), other_map];
+        let a = i.run();
+        assert_eq!(a.catalog.spawns.len(), 2);
+        assert_eq!(a.dropped_duplicates.get("spawn"), None);
     }
 
     #[test]

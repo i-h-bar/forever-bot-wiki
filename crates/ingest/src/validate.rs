@@ -41,7 +41,7 @@ pub enum ValidationError {
         fraction_ok: f64,
     },
     /// Too few equippable items have stats.
-    #[error("only {:.1}% of equippable items have stats (need 90%)", fraction * 100.0)]
+    #[error("only {:.1}% of equippable items have stats (need 85%)", fraction * 100.0)]
     LowStatsCoverage {
         /// Fraction with stats.
         fraction: f64,
@@ -123,7 +123,7 @@ pub fn validate(
         .fold((0_usize, 0_usize), |(e, w), i| {
             (e + 1, w + usize::from(i.stats_source != StatsSource::None))
         });
-    if equippable > 0 && with_stats * 10 < equippable * 9 {
+    if equippable > 0 && with_stats * 100 < equippable * 85 {
         errors.push(ValidationError::LowStatsCoverage {
             fraction: fraction(with_stats, equippable),
         });
@@ -347,6 +347,23 @@ mod tests {
         );
         data.items[8].stats_source = StatsSource::Forever;
         assert_eq!(validate(&data, Some(&counts(&[])), CHECK), Ok(()));
+    }
+
+    #[test]
+    fn stats_coverage_floor_is_85_percent() {
+        let mut data = small(100);
+        for (i, item) in data.items.iter_mut().enumerate() {
+            item.inventory_type = 5;
+            if i < 85 {
+                item.stats_source = StatsSource::Era;
+            }
+        }
+        assert_eq!(validate(&data, Some(&counts(&[])), CHECK), Ok(()));
+        data.items[84].stats_source = StatsSource::None;
+        assert_eq!(
+            validate(&data, Some(&counts(&[])), CHECK).unwrap_err(),
+            vec![ValidationError::LowStatsCoverage { fraction: 0.84 }]
+        );
     }
 
     #[test]

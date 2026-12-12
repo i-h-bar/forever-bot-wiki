@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "bins/*"]
 resolver = "3"
 
 [workspace.package]
@@ -25,7 +25,6 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 url = { version = "2.5", features = ["serde"] }
-regex = "1.13"
 wiremock = "0.6"
 testcontainers-modules = { version = "0.15", features = ["postgres"] }
 

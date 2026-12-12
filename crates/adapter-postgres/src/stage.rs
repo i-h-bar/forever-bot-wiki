@@ -448,7 +448,7 @@ pub fn stage_all(d: &CatalogData) -> R<Vec<Staged>> {
         ),
         child(
             "spawn",
-            &["kind", "entity_id", "n"],
+            &["kind", "entity_id", "map_id", "n"],
             vec![
                 ("kind", texts(sp, |s| Some(s.kind.as_str().to_owned()))),
                 (

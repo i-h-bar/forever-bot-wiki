@@ -296,7 +296,7 @@ Every run, including "unchanged", is logged.
   | `object` | id, name, type |
   | `item` | id, name, quest_item |
   | `item_source` | item, kind (`npc`/`object`/`item`), id, chance (percent, optional) |
-  | `spawn` | kind, id, n, map, x, y, z (world yards) |
+  | `spawn` | kind, id, n, map, x, y, z (world yards); `n` is numbered per (kind, id, map), so the key is (kind, id, map, n) |
   | `ui_map` | ui_map, map, left, right, top, bottom (world yards) |
   | `step` | id, quest, n, action, text (CC BY 4.0) |
 
@@ -479,8 +479,10 @@ changes its `staging` twin in the same migration.
   - Every table's row count is within 10% of the previous successful run (no previous run: above a
     floor, e.g. items > 10,000).
   - Referential spot checks: e.g. at least 95% of `item_source` NPC IDs exist in `npc`.
-  - At least 90% of equippable items (inventory type not 0) got stats from Polestar's item
-    database.
+  - At least 85% of equippable items (inventory type not 0) got stats from Polestar's item
+    database. (The real 2026-12-12 data gives 88.3%: the ~1,700 equippable items without
+    Polestar stats are almost all unobtainable; the 36 that drop or are rewarded are shirts,
+    bags and quivers with no stats. The rule exists to catch a broken item database load.)
   - The Polestar item files parsed without unknown tokens or malformed lines.
 - `ingest_runs (id, started_at, finished_at, outcome, forever_db_version, wowf_build, era_build,
   item_db_commit, row_counts jsonb, error)`.

@@ -385,6 +385,26 @@ async fn restored_row_with_new_values_logs_restored_once() {
 }
 
 #[tokio::test]
+async fn spawns_with_the_same_number_on_two_maps_are_both_kept() {
+    let (db, pool) = setup().await;
+    let mut data = catalog();
+    let mut other = data.spawns[0];
+    other.map = MapId::new(0);
+    other.location = None;
+    data.spawns.push(other);
+    let s = db.catalog.apply(&data, &run()).await.unwrap();
+    assert_eq!(s.tables["spawn"].inserted, 2);
+    assert_eq!(
+        col(
+            &pool,
+            "select count(*) from catalog.spawn where kind = 'npc' and entity_id = 5 and n = 1"
+        )
+        .await,
+        2
+    );
+}
+
+#[tokio::test]
 async fn missing_child_rows_are_deleted() {
     let (db, pool) = setup().await;
     let mut data = catalog();
