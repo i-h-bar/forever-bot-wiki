@@ -99,6 +99,7 @@ fn record(ctx: &Ctx<'_>, line: &str) -> Result<PolestarItem, SourceError> {
     let mut stats = ItemStats::default();
     let mut weapon = Weapon::default();
     let mut skill = Skill::default();
+    let mut seen = HashSet::new();
     for token in fields {
         let (key, value) =
             split_token(token).ok_or_else(|| ctx.err(format!("malformed token {token:?}")))?;
@@ -107,6 +108,9 @@ fn record(ctx: &Ctx<'_>, line: &str) -> Result<PolestarItem, SourceError> {
             "hpr" => Some(StatKey::Hp5),
             other => StatKey::from_key(other),
         };
+        if !seen.insert(stat_key.map_or(key, |k| -> &str { k.key() })) {
+            return Err(ctx.err(format!("duplicate token {token:?}")));
+        }
         if let Some(stat) = stat_key {
             let v: f64 = value
                 .parse()

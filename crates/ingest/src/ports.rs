@@ -152,13 +152,21 @@ pub trait CatalogWriter: Send + Sync {
         data: &CatalogData,
         run: &RunRecord,
     ) -> impl Future<Output = Result<ApplySummary, WriteError>> + Send;
-    /// Records a failed run; returns true the first time this fingerprint is seen.
+    /// Records a failed run; returns true unless this fingerprint has
+    /// already been alerted since the last successful run.
     fn record_failure(
         &self,
         run: &RunRecord,
         reason: &FailureReason,
         fingerprint: &str,
     ) -> impl Future<Output = Result<bool, WriteError>> + Send;
+    /// Notes that an alert for this fingerprint was delivered.
+    fn mark_alerted(
+        &self,
+        fingerprint: &str,
+    ) -> impl Future<Output = Result<(), WriteError>> + Send;
+    /// Forgets delivered alerts, so a recurrence after a success alerts again.
+    fn clear_alerts(&self) -> impl Future<Output = Result<(), WriteError>> + Send;
 }
 
 /// An operator alert.

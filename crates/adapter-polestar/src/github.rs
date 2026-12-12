@@ -27,6 +27,23 @@ fn http_err(url: &Url, e: &impl std::fmt::Display) -> SourceError {
     }
 }
 
+/// A request error as its cause chain, without any URL: redirect targets are
+/// signed and change every run, which would make every failure look new.
+fn request_err(url: &Url, e: reqwest::Error) -> SourceError {
+    let e = e.without_url();
+    let mut message = e.to_string();
+    let mut source = std::error::Error::source(&e);
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    SourceError::Http {
+        url: url.to_string(),
+        message,
+    }
+}
+
 impl GitHub {
     pub fn new(cfg: &PolestarConfig) -> Result<Self, SourceError> {
         let client = Client::builder()
@@ -71,7 +88,7 @@ impl GitHub {
                 Err(e) => e.is_connect() || e.is_timeout(),
             };
             if !retryable || attempt >= ATTEMPTS {
-                let resp = result.map_err(|e| http_err(url, &e))?;
+                let resp = result.map_err(|e| request_err(url, e))?;
                 return check(url, resp);
             }
             tracing::warn!(%url, attempt, "request failed; retrying");
@@ -92,7 +109,7 @@ impl GitHub {
 
     pub async fn get_bytes(&self, url: &Url) -> Result<Vec<u8>, SourceError> {
         let resp = self.send(url).await?;
-        let bytes = resp.bytes().await.map_err(|e| http_err(url, &e))?;
+        let bytes = resp.bytes().await.map_err(|e| request_err(url, e))?;
         Ok(bytes.to_vec())
     }
 }

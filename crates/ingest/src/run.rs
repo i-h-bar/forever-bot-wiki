@@ -94,7 +94,12 @@ where
     pub async fn run(&self, opts: RunOptions) -> Result<RunOutcome, IngestError> {
         let mut record = RunRecord::default();
         match self.steps(opts, &mut record).await {
-            Ok(outcome) => Ok(outcome),
+            Ok(outcome) => {
+                if let Err(e) = self.writer.clear_alerts().await {
+                    tracing::error!(error = %e, "could not re-arm failure alerts");
+                }
+                Ok(outcome)
+            }
             Err((stage, error)) => {
                 self.report(&record, stage, &error).await;
                 Err(error)
@@ -238,8 +243,15 @@ where
                  To retry after fixing: `kubectl -n wowbot create job --from=cronjob/wowbot-ingest-force manual-$(date +%Y%m%d%H%M)`"
             ),
         };
-        if let Err(e) = alerter.alert(&alert).await {
-            tracing::error!(error = %e, "could not send the failure alert");
+        match alerter.alert(&alert).await {
+            Ok(()) => {
+                if let Err(e) = self.writer.mark_alerted(&fingerprint).await {
+                    tracing::error!(error = %e, "could not note the alert as sent");
+                }
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "could not send the failure alert; will retry next run");
+            }
         }
     }
 }
@@ -452,14 +464,23 @@ mod tests {
                 reason.clone(),
                 fingerprint.to_owned(),
             ));
-            Ok(self.seen.lock().unwrap().insert(fingerprint.to_owned()))
+            Ok(!self.seen.lock().unwrap().contains(fingerprint))
+        }
+        async fn mark_alerted(&self, fingerprint: &str) -> Result<(), WriteError> {
+            self.seen.lock().unwrap().insert(fingerprint.to_owned());
+            Ok(())
+        }
+        async fn clear_alerts(&self) -> Result<(), WriteError> {
+            self.seen.lock().unwrap().clear();
+            Ok(())
         }
     }
 
     #[derive(Default)]
     struct FakeAlerter {
         sent: Mutex<Vec<Alert>>,
-        fail: bool,
+        /// How many sends fail before sends start succeeding.
+        fail_first: usize,
     }
 
     impl FakeAlerter {
@@ -470,8 +491,9 @@ mod tests {
 
     impl Alerter for FakeAlerter {
         async fn alert(&self, a: &Alert) -> Result<(), AlertError> {
-            self.sent.lock().unwrap().push(a.clone());
-            if self.fail {
+            let mut sent = self.sent.lock().unwrap();
+            sent.push(a.clone());
+            if sent.len() <= self.fail_first {
                 Err(AlertError("webhook down".into()))
             } else {
                 Ok(())
@@ -640,10 +662,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_alert_is_retried_next_run() {
+        let mut i = ingest(None);
+        i.alerter = Some(FakeAlerter {
+            fail_first: 1,
+            ..FakeAlerter::default()
+        });
+        i.client.fail_forever = Some(SourceError::Status {
+            url: "u".into(),
+            status: 503,
+        });
+        for _ in 0..3 {
+            i.run(OPTS).await.unwrap_err();
+        }
+        // First send fails, second (next run) succeeds, third run stays quiet.
+        assert_eq!(i.alerter.as_ref().unwrap().sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_successful_run_rearms_alerts() {
+        let mut i = ingest(None);
+        i.client.fail_forever = Some(SourceError::Status {
+            url: "u".into(),
+            status: 503,
+        });
+        i.run(OPTS).await.unwrap_err();
+        i.client.fail_forever = None;
+        i.run(OPTS).await.unwrap();
+        i.client.fail_forever = Some(SourceError::Status {
+            url: "u".into(),
+            status: 503,
+        });
+        i.run(OPTS).await.unwrap_err();
+        assert_eq!(i.alerter.as_ref().unwrap().sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_run_rearms_alerts_too() {
+        let i = ingest(Some(LastRun {
+            versions: versions(),
+            counts: healthy_counts(),
+        }));
+        i.writer.seen.lock().unwrap().insert("old failure".into());
+        i.run(OPTS).await.unwrap();
+        assert_eq!(i.writer.seen.lock().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
     async fn alert_failure_does_not_mask_the_error() {
         let mut i = ingest(None);
         i.alerter = Some(FakeAlerter {
-            fail: true,
+            fail_first: 1,
             ..FakeAlerter::default()
         });
         i.client.fail_forever = Some(SourceError::Status {

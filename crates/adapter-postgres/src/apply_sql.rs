@@ -95,12 +95,20 @@ pub fn soft_delete(s: &Staged) -> String {
     )
 }
 
-/// Child: delete rows missing upstream.
+fn parent_cols(s: &Staged) -> String {
+    s.parent.map_or_else(
+        || "NULL::text, NULL::int4".to_owned(),
+        |(kind, id)| format!("{kind}::text, {id}"),
+    )
+}
+
+/// Child: delete rows missing upstream, returning each row's parent.
 pub fn child_delete(s: &Staged) -> String {
     let t = s.table;
     format!(
-        "DELETE FROM catalog.{t} c WHERE NOT EXISTS (SELECT 1 FROM staging.{t} s WHERE {})",
-        key_match(s, "s", "c")
+        "DELETE FROM catalog.{t} c WHERE NOT EXISTS (SELECT 1 FROM staging.{t} s WHERE {}) RETURNING {}",
+        key_match(s, "s", "c"),
+        parent_cols(s)
     )
 }
 
@@ -114,6 +122,7 @@ pub fn child_upsert(s: &Staged) -> String {
         update_clause(s, "")
     };
     format!(
-        "INSERT INTO catalog.{t} ({cols}) SELECT {cols} FROM staging.{t} {conflict} RETURNING (xmax = 0) AS inserted"
+        "INSERT INTO catalog.{t} ({cols}) SELECT {cols} FROM staging.{t} {conflict} RETURNING (xmax = 0) AS inserted, {}",
+        parent_cols(s)
     )
 }

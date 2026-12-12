@@ -119,6 +119,17 @@ fn weapon_tokens_must_come_together() {
 }
 
 #[test]
+fn duplicate_token_fails() {
+    for dup in ["str10 str5", "str10 dmin1 dmin2", "str10 cls1 cls2"] {
+        let text = FOREVER.replace("str10", dup);
+        let err = parse_item_db(&text, "Forever.lua").unwrap_err();
+        assert!(parse_line(&err).is_some(), "{dup}: {err:?}");
+    }
+    let text = FOREVER.replace("heal150 mpr4", "heal150 mpr4 mp5");
+    assert!(parse_item_db(&text, "Forever.lua").is_err());
+}
+
+#[test]
 fn duplicate_id_fails() {
     let text = FOREVER.replace("867\t10", "647\t10");
     assert!(parse_line(&parse_item_db(&text, "Forever.lua").unwrap_err()).is_some());

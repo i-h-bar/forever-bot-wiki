@@ -101,13 +101,32 @@ impl PgCatalog {
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
-        let inserted = sqlx::query(
+        let alerted: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM meta.alerted_failure WHERE fingerprint = $1)",
+        )
+        .bind(fingerprint)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_err)?;
+        Ok(!alerted)
+    }
+
+    pub(crate) async fn insert_alerted(&self, fingerprint: &str) -> Result<(), WriteError> {
+        sqlx::query(
             "INSERT INTO meta.alerted_failure (fingerprint) VALUES ($1) ON CONFLICT DO NOTHING",
         )
         .bind(fingerprint)
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
-        Ok(inserted.rows_affected() == 1)
+        Ok(())
+    }
+
+    pub(crate) async fn delete_alerted(&self) -> Result<(), WriteError> {
+        sqlx::query("DELETE FROM meta.alerted_failure")
+            .execute(&self.pool)
+            .await
+            .map_err(db_err)?;
+        Ok(())
     }
 }

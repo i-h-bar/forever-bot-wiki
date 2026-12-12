@@ -36,6 +36,23 @@ fn http_err(url: &Url, e: &impl std::fmt::Display) -> SourceError {
     }
 }
 
+/// A request error as its cause chain, without any URL: redirect targets are
+/// signed and change every run, which would make every failure look new.
+fn request_err(url: &Url, e: reqwest::Error) -> SourceError {
+    let e = e.without_url();
+    let mut message = e.to_string();
+    let mut source = std::error::Error::source(&e);
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    SourceError::Http {
+        url: url.to_string(),
+        message,
+    }
+}
+
 const fn product_key(p: Product) -> &'static str {
     match p {
         Product::Forever => "wowf",
@@ -76,7 +93,7 @@ impl Wago {
                 Err(e) => e.is_connect() || e.is_timeout(),
             };
             if !retryable || attempt >= ATTEMPTS {
-                let resp = result.map_err(|e| http_err(url, &e))?;
+                let resp = result.map_err(|e| request_err(url, e))?;
                 let status = resp.status();
                 return if status.is_success() {
                     Ok(resp)
@@ -96,7 +113,11 @@ impl Wago {
 
     async fn get_bytes(&self, url: &Url) -> Result<Vec<u8>, SourceError> {
         let resp = self.send(url).await?;
-        Ok(resp.bytes().await.map_err(|e| http_err(url, &e))?.to_vec())
+        Ok(resp
+            .bytes()
+            .await
+            .map_err(|e| request_err(url, e))?
+            .to_vec())
     }
 
     /// Downloads one table's CSV at a build.

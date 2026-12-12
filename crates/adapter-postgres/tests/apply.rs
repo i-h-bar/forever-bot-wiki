@@ -321,6 +321,51 @@ async fn changed_row_is_updated_and_logged() {
     );
 }
 
+async fn change_of(pool: &PgPool, run_id: i64, kind: &str, id: i32) -> Option<String> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select change from meta.catalog_change where run_id = {run_id} and kind = '{kind}' and entity_id = {id}"
+    )))
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn child_only_changes_mark_their_parent_changed() {
+    let (db, pool) = setup().await;
+    let mut data = catalog();
+    let first = db.catalog.apply(&data, &run()).await.unwrap();
+    data.items[1].stats.as_mut().unwrap().values[0].1 = Hundredths(1100); // item 647 stat
+    data.spawns[0].x += 1.0; // npc 5 spawn
+    data.quest_rewards.pop(); // quest 2 reward removed
+    data.item_sources.push(ItemSource {
+        item: ItemId::new(999),
+        from: SourceRef::Npc(NpcId::new(5)),
+        chance: None,
+    }); // dangling item
+    let second = db.catalog.apply(&data, &run()).await.unwrap();
+    for (kind, id) in [("item", 647), ("npc", 5), ("quest", 2)] {
+        assert_eq!(
+            change_of(&pool, second.run_id, kind, id).await.as_deref(),
+            Some("changed"),
+            "{kind} {id}"
+        );
+        let sql = format!("select last_changed_run from catalog.{kind} where id = {id}");
+        assert_eq!(col(&pool, &sql).await, second.run_id, "{kind} {id}");
+    }
+    assert_eq!(change_of(&pool, second.run_id, "item", 999).await, None);
+    assert_eq!(change_of(&pool, second.run_id, "npc", 6).await, None);
+    assert_eq!(
+        col(
+            &pool,
+            "select last_changed_run from catalog.npc where id = 6"
+        )
+        .await,
+        first.run_id
+    );
+    assert_eq!(second.tables["item"].changed, 0); // the item row itself did not change
+}
+
 #[tokio::test]
 async fn missing_entity_is_soft_deleted_then_restored() {
     let (db, pool) = setup().await;
@@ -485,31 +530,22 @@ async fn record_failure_reports_first_occurrence_only() {
         stage: Stage::Download,
         message: "wago.tools returned HTTP 500".into(),
     };
+    let w = &db.catalog;
+    assert!(w.record_failure(&run(), &reason, "fp-1").await.unwrap());
+    // Not yet alerted (say the send failed): still reported as new.
+    assert!(w.record_failure(&run(), &reason, "fp-1").await.unwrap());
+    w.mark_alerted("fp-1").await.unwrap();
+    w.mark_alerted("fp-1").await.unwrap();
+    assert!(!w.record_failure(&run(), &reason, "fp-1").await.unwrap());
     assert!(
-        db.catalog
-            .record_failure(&run(), &reason, "fp-1")
+        w.record_failure(&RunRecord::default(), &reason, "fp-2")
             .await
             .unwrap()
     );
-    assert!(
-        !db.catalog
-            .record_failure(&run(), &reason, "fp-1")
-            .await
-            .unwrap()
-    );
-    assert!(
-        db.catalog
-            .record_failure(&RunRecord::default(), &reason, "fp-2")
-            .await
-            .unwrap()
-    );
-    assert_eq!(
-        col(
-            &pool,
-            "select count(*) from meta.ingest_runs where outcome = 'failed' and stage = 'download'"
-        )
-        .await,
-        3
-    );
-    assert_eq!(db.catalog.last_successful().await.unwrap(), None);
+    w.clear_alerts().await.unwrap();
+    assert!(w.record_failure(&run(), &reason, "fp-1").await.unwrap());
+    let failed =
+        "select count(*) from meta.ingest_runs where outcome = 'failed' and stage = 'download'";
+    assert_eq!(col(&pool, failed).await, 5);
+    assert_eq!(w.last_successful().await.unwrap(), None);
 }

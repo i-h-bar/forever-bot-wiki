@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 use std::time::Duration;
 
@@ -182,6 +187,23 @@ async fn missing_column_names_the_table() {
         matches!(&err, SourceError::Parse { what, .. } if what == "ItemSparse.csv"),
         "{err:?}"
     );
+}
+
+#[tokio::test]
+async fn connection_errors_name_the_cause_but_not_the_url() {
+    let w = Wago::new(WagoConfig {
+        base: Url::parse("http://127.0.0.1:9").unwrap(),
+        user_agent: "wowbot-test".into(),
+        retry_delay: Duration::from_millis(1),
+    })
+    .unwrap();
+    let err = w.builds(Product::Forever).await.unwrap_err();
+    let SourceError::Http { url, message } = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(url, "http://127.0.0.1:9/api/builds");
+    assert!(!message.contains("127.0.0.1"), "{message}");
+    assert!(message.to_lowercase().contains("connect"), "{message}");
 }
 
 #[tokio::test]

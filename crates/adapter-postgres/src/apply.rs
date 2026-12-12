@@ -2,7 +2,7 @@
 //! soft-delete in one transaction, logging entity changes.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::{AssertSqlSafe, PgConnection};
 use wowbot_domain::CatalogData;
@@ -85,22 +85,73 @@ async fn apply_entity(
     Ok(t)
 }
 
-async fn apply_child(conn: &mut PgConnection, s: &Staged) -> Result<TableChanges, WriteError> {
-    let deleted = sqlx::query(AssertSqlSafe(q::child_delete(s)))
-        .execute(&mut *conn)
-        .await
-        .map_err(db_err)?;
-    let upserted: Vec<bool> = sqlx::query_scalar(AssertSqlSafe(q::child_upsert(s)))
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(db_err)?;
-    let inserted = count(upserted.iter().filter(|i| **i).count());
+/// Parents (kind, id) of child rows an apply touched.
+type Touched = HashSet<(String, i32)>;
+
+async fn apply_child(
+    conn: &mut PgConnection,
+    s: &Staged,
+    touched: &mut Touched,
+) -> Result<TableChanges, WriteError> {
+    let deleted: Vec<(Option<String>, Option<i32>)> =
+        sqlx::query_as(AssertSqlSafe(q::child_delete(s)))
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db_err)?;
+    let upserted: Vec<(bool, Option<String>, Option<i32>)> =
+        sqlx::query_as(AssertSqlSafe(q::child_upsert(s)))
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db_err)?;
+    let inserted = count(upserted.iter().filter(|(i, _, _)| *i).count());
+    let parents = deleted
+        .iter()
+        .map(|(k, id)| (k, id))
+        .chain(upserted.iter().map(|(_, k, id)| (k, id)));
+    for (kind, id) in parents {
+        if let (Some(kind), Some(id)) = (kind, id) {
+            touched.insert((kind.clone(), *id));
+        }
+    }
     Ok(TableChanges {
         inserted,
         changed: count(upserted.len()) - inserted,
-        removed: deleted.rows_affected(),
+        removed: count(deleted.len()),
         restored: 0,
     })
+}
+
+/// Logs `changed` for live entities whose child rows changed while the
+/// entity row itself did not, and bumps their `last_changed_run`.
+async fn log_parents(
+    conn: &mut PgConnection,
+    touched: Touched,
+    run_id: i64,
+    log: &mut Changes,
+) -> Result<(), WriteError> {
+    for kind in ["item", "npc", "object", "quest"] {
+        let ids: Vec<i32> = touched
+            .iter()
+            .filter(|(k, id)| k == kind && !log.contains_key(&(kind, *id)))
+            .map(|(_, id)| *id)
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let sql = format!(
+            "UPDATE catalog.{kind} SET last_changed_run = $1 WHERE id = ANY($2) AND removed_run IS NULL RETURNING id"
+        );
+        let bumped: Vec<i32> = sqlx::query_scalar(AssertSqlSafe(sql))
+            .bind(run_id)
+            .bind(&ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db_err)?;
+        for id in bumped {
+            log.insert((kind, id), "changed");
+        }
+    }
+    Ok(())
 }
 
 fn changes_json(tables: &BTreeMap<&'static str, TableChanges>) -> serde_json::Value {
@@ -148,15 +199,17 @@ impl PgCatalog {
         }
 
         let mut log = Changes::new();
+        let mut touched = Touched::new();
         let mut tables = BTreeMap::new();
         for s in &staged {
             let t = if s.entity {
                 apply_entity(&mut tx, s, run_id, &mut log).await?
             } else {
-                apply_child(&mut tx, s).await?
+                apply_child(&mut tx, s, &mut touched).await?
             };
             tables.insert(s.table, t);
         }
+        log_parents(&mut tx, touched, run_id, &mut log).await?;
 
         let mut entries: Vec<_> = log.into_iter().collect();
         entries.sort_unstable();
@@ -208,5 +261,13 @@ impl CatalogWriter for PgCatalog {
         fingerprint: &str,
     ) -> Result<bool, WriteError> {
         self.insert_failure(run, reason, fingerprint).await
+    }
+
+    async fn mark_alerted(&self, fingerprint: &str) -> Result<(), WriteError> {
+        self.insert_alerted(fingerprint).await
+    }
+
+    async fn clear_alerts(&self) -> Result<(), WriteError> {
+        self.delete_alerted().await
     }
 }

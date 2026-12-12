@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 use std::io::Write;
 use std::path::Path;
@@ -211,6 +216,26 @@ async fn retries_server_errors_then_succeeds() {
         source(&server).latest_version().await.unwrap(),
         v("2026.12.1")
     );
+}
+
+#[tokio::test]
+async fn connection_errors_name_the_cause_but_not_the_url() {
+    let base = Url::parse("http://127.0.0.1:9").unwrap();
+    let p = Polestar::new(PolestarConfig {
+        api_base: base.clone(),
+        raw_base: base,
+        repo: "fitzforge/polestar".into(),
+        token: None,
+        user_agent: "wowbot-test".into(),
+        retry_delay: Duration::from_millis(1),
+    })
+    .unwrap();
+    let err = p.latest_version().await.unwrap_err();
+    let SourceError::Http { message, .. } = err else {
+        panic!("{err:?}")
+    };
+    assert!(!message.contains("127.0.0.1"), "{message}");
+    assert!(message.to_lowercase().contains("connect"), "{message}");
 }
 
 #[tokio::test]

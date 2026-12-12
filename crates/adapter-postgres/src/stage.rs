@@ -68,6 +68,8 @@ pub struct Staged {
     pub key: &'static [&'static str],
     pub entity: bool,
     pub cols: Vec<(&'static str, Values)>,
+    /// For child tables: SQL for the parent entity's kind and id column.
+    pub parent: Option<(&'static str, &'static str)>,
 }
 
 impl Staged {
@@ -119,6 +121,18 @@ const fn entity(table: &'static str, cols: Vec<(&'static str, Values)>) -> Stage
         key: &["id"],
         entity: true,
         cols,
+        parent: None,
+    }
+}
+
+/// Which entity a child table's rows belong to: (kind SQL, id column).
+const fn parent_of(table: &str) -> Option<(&'static str, &'static str)> {
+    match table.as_bytes() {
+        b"item_stat" | b"item_effect_line" | b"item_source" => Some(("'item'", "item_id")),
+        b"spawn" => Some(("kind", "entity_id")),
+        b"quest_start" | b"quest_end" | b"quest_objective" | b"quest_prereq" | b"quest_reward"
+        | b"quest_step" => Some(("'quest'", "quest_id")),
+        _ => None,
     }
 }
 
@@ -132,6 +146,7 @@ const fn child(
         key,
         entity: false,
         cols,
+        parent: parent_of(table),
     }
 }
 
