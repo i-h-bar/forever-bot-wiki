@@ -1,5 +1,6 @@
 //! Quests and their parts.
 
+use crate::item::u8_enum;
 use crate::{AreaId, ItemId, Money, NpcId, ObjectId, QuestId};
 
 /// Generates a fieldless enum with `as_str` returning forever-db spellings.
@@ -19,17 +20,10 @@ macro_rules! str_enum {
     };
 }
 
-/// Which faction may take a quest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum Side {
-    /// Both factions.
-    Both = 0,
-    /// Alliance only.
-    Alliance = 1,
-    /// Horde only.
-    Horde = 2,
-}
+u8_enum!(
+    /// Which faction may take a quest.
+    Side { Both = 0, Alliance = 1, Horde = 2 }
+);
 
 /// A quest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,8 +36,8 @@ pub struct Quest {
     pub level: Option<u16>,
     /// Minimum character level.
     pub min_level: Option<u16>,
-    /// Race mask (0 = any).
-    pub races: u32,
+    /// Race mask (0 = any); Forever uses bits above 32.
+    pub races: u64,
     /// Class mask (0 = any).
     pub classes: u32,
     /// Faction.
@@ -163,8 +157,8 @@ pub struct QuestReward {
     pub kind: RewardKind,
     /// Item or faction ID.
     pub id: u32,
-    /// Item count, or reputation (negative for losses).
-    pub count: i32,
+    /// Item count, or reputation (negative for losses); `None` when upstream omits it.
+    pub count: Option<i32>,
 }
 
 /// A Polestar guide step for a quest.
