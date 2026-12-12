@@ -1,0 +1,4 @@
+Name_lang,ID,ParentUiMapID,Flags,System,Type,BountySetID,BountyDisplayLocation,VisibilityPlayerConditionID,HelpTextPosition,BkgAtlasID,AlternateUiMapGroup,ContentTuningID,AdventureMapTextureKitID,MapArtZoneTextPosition
+Azeroth,947,0,2304,0,1,0,0,0,0,0,0,0,0,0
+Durotar,1411,1414,2,0,3,0,0,0,0,0,0,0,0,0
+Mulgore,1412,1414,2,0,3,0,0,0,0,0,0,0,0,0

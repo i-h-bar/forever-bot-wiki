@@ -1,0 +1,4 @@
+ID,ClassID,SubclassID,Material,InventoryType,SheatheType,ItemPetFoodID,Sound_override_subclassID,IconFileDataID,ItemGroupSoundsID,ContentTuningID,ModifiedCraftingReagentItemID,AmmunitionType,CraftingQualityID,ItemSquishEraID,RecraftReagentCountPercentage,OrderSource
+17,4,4,6,4,3,0,-1,132759,11,0,0,0,0,0,0,0
+25,2,7,1,21,3,0,-1,135274,8,0,0,0,0,0,0,0
+35,2,10,2,17,2,0,-1,135145,13,0,0,0,0,0,0,0
