@@ -1,0 +1,7 @@
+//! The ingest use case: its ports, the source records adapters produce, and
+//! the pure logic that assembles and validates the catalog.
+
+pub mod builds;
+pub mod error;
+pub mod ports;
+pub mod records;
