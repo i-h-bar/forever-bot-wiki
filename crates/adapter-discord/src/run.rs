@@ -189,26 +189,27 @@ pub async fn run<C: Catalog + 'static>(
             health.gateway_up.store(false, Ordering::Relaxed);
             return Err(RunError::FatallyClosed);
         };
+        let up = health.gateway_up.load(Ordering::Relaxed);
         let event = match item {
             Ok(event) => event,
             Err(e) => {
-                health.gateway_up.store(false, Ordering::Relaxed);
+                health
+                    .gateway_up
+                    .store(gateway_up_after(up, None), Ordering::Relaxed);
                 tracing::warn!(error = %e, "gateway receive error");
                 continue;
             }
         };
+        health
+            .gateway_up
+            .store(gateway_up_after(up, Some(&event)), Ordering::Relaxed);
         match &event {
             Event::Ready(ready) => {
                 app_id = Some(ready.application.id);
-                health.gateway_up.store(true, Ordering::Relaxed);
                 tracing::info!(guilds = ready.guilds.len(), "gateway ready");
             }
-            Event::Resumed => {
-                health.gateway_up.store(true, Ordering::Relaxed);
-                tracing::info!("gateway resumed");
-            }
+            Event::Resumed => tracing::info!("gateway resumed"),
             Event::GatewayClose(frame) => {
-                health.gateway_up.store(false, Ordering::Relaxed);
                 tracing::warn!(code = frame.as_ref().map(|f| f.code), "gateway closed");
             }
             _ => handle(event, &app, &http, app_id),
@@ -228,9 +229,40 @@ pub async fn run<C: Catalog + 'static>(
     Ok(())
 }
 
+/// Whether the gateway counts as connected after receiving `received`
+/// (`None` for a receive error, which says nothing about the connection).
+/// A close or an invalidated session means down until the next event;
+/// anything received over the socket means up.
+const fn gateway_up_after(current: bool, received: Option<&Event>) -> bool {
+    match received {
+        None => current,
+        Some(Event::GatewayClose(_) | Event::GatewayInvalidateSession(_)) => false,
+        Some(_) => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{incoming_component, incoming_message};
+    use super::{gateway_up_after, incoming_component, incoming_message};
+    use twilight_gateway::Event;
+
+    #[test]
+    fn receive_errors_keep_the_current_state() {
+        assert!(gateway_up_after(true, None));
+        assert!(!gateway_up_after(false, None));
+    }
+
+    #[test]
+    fn ready_resumed_and_dispatches_mean_up_and_close_means_down() {
+        assert!(gateway_up_after(false, Some(&Event::Resumed)));
+        assert!(gateway_up_after(false, Some(&Event::GatewayReconnect)));
+        assert!(!gateway_up_after(true, Some(&Event::GatewayClose(None))));
+        assert!(!gateway_up_after(
+            true,
+            Some(&Event::GatewayInvalidateSession(true))
+        ));
+    }
+
     use serde_json::json;
     use twilight_model::application::interaction::Interaction;
     use twilight_model::channel::Message;
