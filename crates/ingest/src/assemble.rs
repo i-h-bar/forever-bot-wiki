@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
 use wowbot_domain::{
-    CatalogData, EffectTrigger, IconFileId, IconName, Item, ItemEffectLine, ItemId, NamedZone,
-    SpellId, StatsSource, UiMapId, locate,
+    CatalogData, EffectTrigger, IconFileId, IconName, Item, ItemEffectLine, ItemId, ItemSource,
+    NamedZone, NpcId, ObjectId, SourceRef, SpellId, StatsSource, UiMapId, locate,
 };
 
 use crate::records::{
     ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, EraClientTables,
-    ForeverClientTables, ForeverDbData, ItemDbData, PolestarItem,
+    ForeverClientTables, ForeverDbData, ItemDbData, LootData, PolestarItem,
 };
 use crate::spell_text::Spellbook;
 
@@ -163,6 +163,32 @@ impl ItemSources {
     }
 }
 
+/// Adds fallback drops for (item, NPC or object) pairs forever-db lacks, when
+/// the catalog knows both ends; forever-db's own rows always win.
+fn add_fallback_loot(catalog: &mut CatalogData, loot: Vec<ItemSource>) {
+    let items: HashSet<ItemId> = catalog.items.iter().map(|i| i.id).collect();
+    let npcs: HashSet<NpcId> = catalog.npcs.iter().map(|n| n.id).collect();
+    let objects: HashSet<ObjectId> = catalog.objects.iter().map(|o| o.id).collect();
+    let mut seen: HashSet<(ItemId, SourceRef)> = catalog
+        .item_sources
+        .iter()
+        .map(|s| (s.item, s.from))
+        .collect();
+    let known = |s: &ItemSource| {
+        items.contains(&s.item)
+            && match s.from {
+                SourceRef::Npc(id) => npcs.contains(&id),
+                SourceRef::Object(id) => objects.contains(&id),
+                SourceRef::Item(_) => false,
+            }
+    };
+    let added: Vec<ItemSource> = loot
+        .into_iter()
+        .filter(|s| known(s) && seen.insert((s.item, s.from)))
+        .collect();
+    catalog.item_sources.extend(added);
+}
+
 /// Combines every source into one catalog (spec 7.2, 7.3, 7.5): Polestar
 /// stats, client fields from Forever then Era, effects, icons and spawn
 /// locations, keeping the first row for every duplicated key.
@@ -172,6 +198,7 @@ pub fn assemble(
     items: ItemDbData,
     forever: ForeverClientTables,
     era: EraClientTables,
+    loot: LootData,
 ) -> Assembled {
     let mut drops = BTreeMap::new();
     let d = &mut drops;
@@ -218,7 +245,7 @@ pub fn assemble(
         })
         .collect();
 
-    let catalog = CatalogData {
+    let mut catalog = CatalogData {
         items,
         npcs: dedupe(fdb.npcs, "npc", d, |n| n.id),
         objects: dedupe(fdb.objects, "object", d, |o| o.id),
@@ -240,6 +267,7 @@ pub fn assemble(
         factions: dedupe(forever.factions, "faction", d, |f| f.id),
         maps: dedupe(forever.maps, "map", d, |m| m.id),
     };
+    add_fallback_loot(&mut catalog, loot.sources);
     Assembled {
         catalog,
         dropped_duplicates: drops,
@@ -250,14 +278,16 @@ pub fn assemble(
 mod tests {
     use super::*;
     use wowbot_domain::{
-        ClientBuild, EffectTrigger, ForeverDbVersion, Hundredths, IconFileId, ItemDbCommit,
-        ItemEffectLine, ItemId, ItemStats, MapFrame, MapId, Money, Quality, Spawn, SpawnKind,
-        SpellId, StatKey, StatsSource, UiMapId,
+        ChanceTenths, ClientBuild, EffectTrigger, ForeverDbVersion, GameObject, Hundredths,
+        IconFileId, ItemDbCommit, ItemEffectLine, ItemId, ItemSource, ItemStats, MapFrame, MapId,
+        Money, Npc, NpcId, ObjectId, Quality, SourceRef, Spawn, SpawnKind, SpellId, StatKey,
+        StatsSource, UiMapId,
     };
 
     use crate::records::{
         ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, ClientSpellEffect,
-        EraClientTables, FdbItem, ForeverClientTables, ForeverDbData, ItemDbData, PolestarItem,
+        EraClientTables, FdbItem, ForeverClientTables, ForeverDbData, ItemDbData, LootData,
+        PolestarItem,
     };
 
     struct Inputs {
@@ -265,11 +295,12 @@ mod tests {
         items: ItemDbData,
         forever: ForeverClientTables,
         era: EraClientTables,
+        loot: LootData,
     }
 
     impl Inputs {
         fn run(self) -> Assembled {
-            assemble(self.fdb, self.items, self.forever, self.era)
+            assemble(self.fdb, self.items, self.forever, self.era, self.loot)
         }
     }
 
@@ -320,6 +351,10 @@ mod tests {
                 effects: vec![],
                 spell_names: vec![],
                 spells: vec![],
+            },
+            loot: LootData {
+                origin: "pfQuest@test".into(),
+                sources: vec![],
             },
         }
     }
@@ -554,6 +589,57 @@ mod tests {
             vec![None, Some("Increases Strength by 200 for 12 sec.".into())]
         );
         assert_eq!(texts(2), vec![Some("Era gives 200.".into())]);
+    }
+
+    #[test]
+    fn loot_fills_gaps_without_overriding_forever_db() {
+        let src = |item, from, pct: Option<f64>| ItemSource {
+            item: ItemId::new(item),
+            from,
+            chance: pct.and_then(ChanceTenths::from_percent),
+        };
+        let npc = |id| SourceRef::Npc(NpcId::new(id));
+        let obj = |id| SourceRef::Object(ObjectId::new(id));
+        let mut i = fixture();
+        i.fdb.items = vec![fdb_item(1, "Cruel Barb"), fdb_item(2, "Letter")];
+        i.fdb.npcs = vec![bare_npc(639), bare_npc(646)];
+        i.fdb.objects = vec![GameObject {
+            id: ObjectId::new(7),
+            name: None,
+            object_type: None,
+        }];
+        i.fdb.item_sources = vec![src(2, npc(639), Some(100.0))];
+        i.loot.sources = vec![
+            src(2, npc(639), Some(50.0)), // forever-db already has it: ignored
+            src(1, npc(639), Some(20.0)), // gap: added
+            src(1, obj(7), None),         // known object: added
+            src(1, npc(999), Some(5.0)),  // unknown NPC: dropped
+            src(1, obj(8), Some(5.0)),    // unknown object: dropped
+            src(3, npc(639), Some(5.0)),  // unknown item: dropped
+            src(1, SourceRef::Item(ItemId::new(2)), None), // not a drop: dropped
+        ];
+        let mut got = i.run().catalog.item_sources;
+        got.sort_by_key(|s| (s.item, s.from));
+        assert_eq!(
+            got,
+            vec![
+                src(1, npc(639), Some(20.0)),
+                src(1, obj(7), None),
+                src(2, npc(639), Some(100.0)),
+            ]
+        );
+    }
+
+    fn bare_npc(id: u32) -> Npc {
+        Npc {
+            id: NpcId::new(id),
+            name: None,
+            subname: None,
+            level_min: None,
+            level_max: None,
+            rank: None,
+            faction_template: None,
+        }
     }
 
     #[test]

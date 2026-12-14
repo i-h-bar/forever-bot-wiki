@@ -201,3 +201,12 @@ pub struct EraClientTables {
     /// Spell description templates and their values.
     pub spells: Vec<ClientSpell>,
 }
+
+/// Fallback drop sources from a Classic Era loot database, for drops forever-db lacks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LootData {
+    /// Where the data came from, e.g. `pfQuest@104f356`.
+    pub origin: String,
+    /// NPC and object drops, chance when known.
+    pub sources: Vec<ItemSource>,
+}

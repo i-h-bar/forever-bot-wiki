@@ -3,7 +3,8 @@
 A Discord bot that turns Wowhead links for **WoW Forever** into rich, in-channel views of
 items, quests and NPCs. Data is ingested ahead of time from
 [Polestar](https://github.com/fitzforge/polestar) and [wago.tools](https://wago.tools) into
-Postgres; Wowhead is never called. See `docs/superpowers/specs/` for the design.
+Postgres, with Classic Era drop tables from [pfQuest](https://github.com/shagu/pfQuest) filling
+drops Polestar lacks; Wowhead is never called. See `docs/superpowers/specs/` for the design.
 
 ## Run the ingest locally
 

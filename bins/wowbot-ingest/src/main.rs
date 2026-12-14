@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use tracing_subscriber::EnvFilter;
 use wowbot_adapter_alert_webhook::DiscordWebhook;
+use wowbot_adapter_pfquest::{PfQuest, PfQuestConfig};
 use wowbot_adapter_polestar::{Polestar, PolestarConfig};
 use wowbot_adapter_postgres::PgCatalog;
 use wowbot_adapter_wago::{Wago, WagoConfig};
@@ -70,6 +71,12 @@ async fn run(config: Config) -> Result<(), String> {
         retry_delay: RETRY_DELAY,
     })
     .map_err(|e| e.to_string())?;
+    let pfquest = PfQuest::new(PfQuestConfig {
+        raw_base: config.github_raw_url.clone(),
+        user_agent: USER_AGENT.to_owned(),
+        retry_delay: RETRY_DELAY,
+    })
+    .map_err(|e| e.to_string())?;
     let alerter = config
         .alert_webhook_url
         .clone()
@@ -85,6 +92,7 @@ async fn run(config: Config) -> Result<(), String> {
         forever_db: polestar.clone(),
         item_db: polestar,
         client: wago,
+        loot: pfquest,
         writer: catalog,
         alerter,
     };

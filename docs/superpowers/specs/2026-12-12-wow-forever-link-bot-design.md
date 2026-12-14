@@ -401,6 +401,26 @@ name is `FileName` lowercased without `.blp` (`inv_stone_06`). Image URL:
 `https://wow.zamimg.com/images/wow/icons/large/<name>.jpg`. Store the name, build the URL at
 render time. Unresolved icons show no thumbnail.
 
+### 7.6 Fallback drops: pfQuest (Classic Era)
+
+forever-db mostly lists quest-related drops, so bosses miss most of their loot (Edwin VanCleef
+had none of his blues). The ingest fills the gaps from pfQuest's database (`shagu/pfQuest`, MIT),
+read from `raw.githubusercontent.com` at a commit pinned in the adapter (`104f356`, 2025-08-25):
+
+- `db/items.lua`: `[item] = { ["U"] = { [npc] = pct }, ["O"] = { [object] = pct },
+  ["R"] = { [ref] = pct }, ["V"] = ... }`. `U` and `O` are direct drops. `R` is the item's chance
+  within a shared loot table; `db/refloot.lua` lists that table's NPCs (`U`) and objects (`O`).
+  `V` (vendors) is skipped. A chance of 0 is stored as unknown.
+- Shared tables with more than 25 NPCs and objects are world-drop pools (up to 922 mobs for one
+  random green) and are not followed; boss and dungeon pools are far smaller.
+- Merge: forever-db's rows win for the same (item, NPC or object); pfQuest rows are added only
+  when the catalog has both the item and the NPC or object.
+
+On the 2026-12-14 data this adds about 183,000 rows to forever-db's 38,000. pfQuest describes
+Classic Era and is no longer updated, so Forever-specific loot changes are missed; a maintained,
+Forever-specific source would be better (GitHub issue #3). The pin changes only with a code
+change, and a pin change alone does not trigger a run: use `INGEST_FORCE=1`.
+
 ## 8. Postgres
 
 ### Roles and schemas

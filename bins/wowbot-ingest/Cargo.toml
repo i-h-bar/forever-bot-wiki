@@ -11,6 +11,7 @@ wowbot-domain.workspace = true
 wowbot-ingest-core.workspace = true
 wowbot-adapter-polestar = { path = "../../crates/adapter-polestar" }
 wowbot-adapter-wago = { path = "../../crates/adapter-wago" }
+wowbot-adapter-pfquest.workspace = true
 wowbot-adapter-postgres = { path = "../../crates/adapter-postgres" }
 wowbot-adapter-alert-webhook = { path = "../../crates/adapter-alert-webhook" }
 tokio.workspace = true

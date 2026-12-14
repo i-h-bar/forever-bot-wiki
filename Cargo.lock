@@ -3900,6 +3900,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wowbot-adapter-pfquest"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
+ "wowbot-domain",
+ "wowbot-ingest-core",
+]
+
+[[package]]
 name = "wowbot-adapter-polestar"
 version = "0.1.0"
 dependencies = [
@@ -3974,6 +3987,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "wowbot-adapter-alert-webhook",
+ "wowbot-adapter-pfquest",
  "wowbot-adapter-polestar",
  "wowbot-adapter-postgres",
  "wowbot-adapter-wago",
