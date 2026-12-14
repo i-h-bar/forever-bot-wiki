@@ -1,6 +1,7 @@
 //! What to send for each gateway event: pure decisions over the app, so the
 //! gateway loop only has to execute them.
 
+use crate::coins::CoinEmojis;
 use std::time::Instant;
 
 use twilight_model::channel::message::{AllowedMentions, Component, MessageFlags};
@@ -93,6 +94,7 @@ pub async fn on_message<C: Catalog>(
     app: &App<C>,
     m: IncomingMessage<'_>,
     now: Instant,
+    coins: Option<&CoinEmojis>,
 ) -> Vec<Outgoing> {
     if m.from_bot || m.from_webhook {
         return Vec::new();
@@ -104,7 +106,7 @@ pub async fn on_message<C: Catalog>(
             .map(|v| Outgoing::Reply {
                 channel: m.channel,
                 to: m.id,
-                components: render_view(v, Mode::Public),
+                components: render_view(v, Mode::Public, coins),
             })
             .collect(),
         Ok(None) => Vec::new(),
@@ -156,7 +158,11 @@ fn failed(c: &IncomingComponent<'_>, e: &CatalogError) -> Vec<Outgoing> {
 }
 
 /// Responses for a click on a select or button.
-pub async fn on_component<C: Catalog>(app: &App<C>, c: IncomingComponent<'_>) -> Vec<Outgoing> {
+pub async fn on_component<C: Catalog>(
+    app: &App<C>,
+    c: IncomingComponent<'_>,
+    coins: Option<&CoinEmojis>,
+) -> Vec<Outgoing> {
     let Some(id) = ComponentId::parse(c.custom_id) else {
         return notice(&c, OUT_OF_DATE);
     };
@@ -167,7 +173,7 @@ pub async fn on_component<C: Catalog>(app: &App<C>, c: IncomingComponent<'_>) ->
             };
             match value {
                 OptionValue::Entity(e) => match app.open(e).await {
-                    Ok(Some(v)) => ephemeral(&c, render_view(&v, Mode::Ephemeral)),
+                    Ok(Some(v)) => ephemeral(&c, render_view(&v, Mode::Ephemeral, coins)),
                     Ok(None) => notice(&c, GONE),
                     Err(e) => failed(&c, &e),
                 },
@@ -203,7 +209,7 @@ pub async fn on_component<C: Catalog>(app: &App<C>, c: IncomingComponent<'_>) ->
                 ),
                 Outgoing::Followup {
                     token: c.token.to_owned(),
-                    components: render_shared(&v, c.user),
+                    components: render_shared(&v, c.user, coins),
                     ephemeral: false,
                 },
                 Outgoing::EditOriginal {

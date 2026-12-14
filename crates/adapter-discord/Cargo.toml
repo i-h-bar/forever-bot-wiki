@@ -15,8 +15,11 @@ twilight-http = { workspace = true, features = ["rustls-webpki-roots", "decompre
 tokio.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+base64.workspace = true
 
 [dev-dependencies]
+rustls.workspace = true
+wiremock.workspace = true
 serde.workspace = true
 tokio.workspace = true
 serde_json.workspace = true

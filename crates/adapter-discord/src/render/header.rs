@@ -1,5 +1,6 @@
 //! The top of a view: title, facts and (for items) the icon.
 
+use crate::coins::{CoinEmojis, format_money};
 use wowbot_domain::text::{
     bonding_text, class_names, effect_line, escape_markdown, icon_url, inventory_type_name,
     item_type_name, levels, npc_rank_name, object_type_name, side_name, skill_name, stat_line,
@@ -57,12 +58,16 @@ pub(super) fn join(parts: impl IntoIterator<Item = Option<String>>) -> Option<St
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-pub(super) fn build(view: &EntityView) -> Header {
+pub(super) fn build(view: &EntityView, coins: Option<&CoinEmojis>) -> Header {
     let title = format!("### {}", display_name(view.entity(), view.name(), 150));
     let (lines, trailer, icon) = match view {
-        EntityView::Item(v) => (item_lines(v), None, v.item.icon.as_ref().map(icon_url)),
+        EntityView::Item(v) => (
+            item_lines(v, coins),
+            None,
+            v.item.icon.as_ref().map(icon_url),
+        ),
         EntityView::Quest(v) => {
-            let (lines, trailer) = quest_lines(v);
+            let (lines, trailer) = quest_lines(v, coins);
             (lines, trailer, None)
         }
         EntityView::Npc(v) => (npc_lines(v), None, None),
@@ -76,7 +81,7 @@ pub(super) fn build(view: &EntityView) -> Header {
     }
 }
 
-fn item_lines(v: &ItemView) -> Vec<String> {
+fn item_lines(v: &ItemView, coins: Option<&CoinEmojis>) -> Vec<String> {
     let i = &v.item;
     let mut out = Vec::new();
     let item_type = i
@@ -119,7 +124,7 @@ fn item_lines(v: &ItemView) -> Vec<String> {
             .map(|l| format!("Requires Level {l}")),
         i.sell_price
             .filter(|m| m.0 > 0)
-            .map(|m| format!("Sells for {m}")),
+            .map(|m| format!("Sells for {}", format_money(m, coins))),
     ]));
     if let Some(stats) = &i.stats {
         out.extend(
@@ -170,7 +175,7 @@ fn difficulty_line(level: Option<u16>, min_level: Option<u16>) -> Option<String>
     (!parts.is_empty()).then(|| format!("Difficulty  {}", parts.join("  ")))
 }
 
-fn quest_lines(v: &QuestView) -> (Vec<String>, Option<String>) {
+fn quest_lines(v: &QuestView, coins: Option<&CoinEmojis>) -> (Vec<String>, Option<String>) {
     let q = &v.quest;
     let mut out = Vec::new();
     out.extend(join([
@@ -215,7 +220,7 @@ fn quest_lines(v: &QuestView) -> (Vec<String>, Option<String>) {
     });
     let rewards = join(
         [
-            q.money.filter(|m| m.0 > 0).map(|m| m.to_string()),
+            q.money.filter(|m| m.0 > 0).map(|m| format_money(m, coins)),
             q.xp.filter(|&x| x > 0).map(|x| format!("{x} XP")),
         ]
         .into_iter()
