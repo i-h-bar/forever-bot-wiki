@@ -43,6 +43,44 @@ psql postgres://wowbot_bot:wowbot_bot@localhost:5433/wowbot \
 | `WAGO_URL` | `https://wago.tools` | |
 | `RUST_LOG` | `info` | Log filter. |
 
+## Running the bot locally
+
+The bot only reads the catalog and never migrates it, so run the ingest first (and again after
+pulling changes that add migrations).
+
+1. Create an application at the [Discord developer portal](https://discord.com/developers/applications)
+   and add a bot to it.
+2. Under **Bot → Privileged Gateway Intents**, enable **Message Content**. Without it the bot sees
+   empty messages and never replies.
+3. Copy the bot token into `.env` (git-ignored) as `DISCORD_TOKEN=...`. Never commit it.
+4. Invite the bot to a test server, replacing `<APP_ID>` with the application ID from
+   **General Information**:
+
+   ```
+   https://discord.com/oauth2/authorize?client_id=<APP_ID>&scope=bot&permissions=84992
+   ```
+
+   `84992` is View Channels, Send Messages, Embed Links and Read Message History. The bot never
+   edits or deletes anyone's message.
+5. Run it as the read-only role:
+
+   ```sh
+   set -a; . ./.env; set +a
+   DATABASE_URL=$BOT_DATABASE_URL cargo run -p wowbot
+   ```
+
+Post `https://www.wowhead.com/forever/item=647` in a channel the bot can see and it replies with
+the item. Links inside `` `code` `` or `||spoilers||` are ignored, as is the same link in the same
+channel within 30 seconds. Picking an entry in a menu opens it just for you, with a **Share to
+channel** button.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DISCORD_TOKEN` | (required) | Bot token (secret, never logged). |
+| `DATABASE_URL` | (required) | `postgres://` URL for the read-only `wowbot_bot` role. |
+| `PROBE_ADDR` | `0.0.0.0:8080` | `GET /livez` answers `ok`; `GET /readyz` answers `ready` once the gateway is connected and Postgres responds within 1 s, otherwise 503. |
+| `RUST_LOG` | `info` | Log filter. |
+
 ## Development
 
 `scripts/check.sh` runs rustfmt, clippy (pedantic, nursery, no panics) and every test.
