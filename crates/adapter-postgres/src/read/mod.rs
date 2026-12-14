@@ -1,6 +1,7 @@
 //! The bot's read-only view of the catalog.
 
 mod relations;
+mod views;
 
 use std::time::Duration;
 
@@ -38,25 +39,21 @@ impl PgReader {
     }
 }
 
-#[expect(
-    clippy::unused_async_trait_impl,
-    reason = "view queries replace these stubs in the next task"
-)]
 impl Catalog for PgReader {
-    async fn item_view(&self, _id: ItemId) -> Result<Option<ItemView>, CatalogError> {
-        Ok(None)
+    async fn item_view(&self, id: ItemId) -> Result<Option<ItemView>, CatalogError> {
+        views::item_view(&self.pool, id).await
     }
 
-    async fn quest_view(&self, _id: QuestId) -> Result<Option<QuestView>, CatalogError> {
-        Ok(None)
+    async fn quest_view(&self, id: QuestId) -> Result<Option<QuestView>, CatalogError> {
+        views::quest_view(&self.pool, id).await
     }
 
-    async fn npc_view(&self, _id: NpcId) -> Result<Option<NpcView>, CatalogError> {
-        Ok(None)
+    async fn npc_view(&self, id: NpcId) -> Result<Option<NpcView>, CatalogError> {
+        views::npc_view(&self.pool, id).await
     }
 
-    async fn object_view(&self, _id: ObjectId) -> Result<Option<ObjectView>, CatalogError> {
-        Ok(None)
+    async fn object_view(&self, id: ObjectId) -> Result<Option<ObjectView>, CatalogError> {
+        views::object_view(&self.pool, id).await
     }
 
     async fn relation_page(

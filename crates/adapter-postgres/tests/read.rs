@@ -212,3 +212,194 @@ async fn bot_role_cannot_write() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn item_view_round_trips_destiny() {
+    let db = seeded().await;
+    let v = reader(&db)
+        .await
+        .item_view(ItemId::new(647))
+        .await
+        .unwrap()
+        .unwrap();
+    let want = view_catalog()
+        .items
+        .into_iter()
+        .find(|i| i.id.get() == 647)
+        .unwrap();
+    assert_eq!(v.item, want);
+    assert!(!v.removed);
+    let kinds: Vec<_> = v.relations.iter().map(|r| r.relation.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            RelationKind::DroppedBy,
+            RelationKind::ContainedIn,
+            RelationKind::RewardedBy
+        ]
+    );
+}
+
+#[tokio::test]
+async fn item_without_stats_round_trips() {
+    let db = seeded().await;
+    let v = reader(&db)
+        .await
+        .item_view(ItemId::new(25))
+        .await
+        .unwrap()
+        .unwrap();
+    let want = view_catalog()
+        .items
+        .into_iter()
+        .find(|i| i.id.get() == 25)
+        .unwrap();
+    assert_eq!(v.item, want);
+    assert_eq!(v.relations, []);
+}
+
+#[tokio::test]
+async fn quest_view_has_zone_objectives_reputation_and_steps() {
+    let db = seeded().await;
+    let v = reader(&db)
+        .await
+        .quest_view(QuestId::new(2))
+        .await
+        .unwrap()
+        .unwrap();
+    let want = view_catalog().quests.into_iter().next().unwrap();
+    assert_eq!(v.quest, want);
+    assert_eq!(v.zone.as_deref(), Some("Ashenvale"));
+    assert_eq!(v.objectives.len(), 1);
+    assert_eq!(
+        v.objectives[0].target,
+        Some(EntityRef::Item(ItemId::new(182)))
+    );
+    assert_eq!(v.objectives[0].count, Some(1));
+    let rep: Vec<_> = v
+        .reputation
+        .iter()
+        .map(|r| (r.faction.as_deref(), r.amount))
+        .collect();
+    assert_eq!(rep, [(None, None), (Some("Thunder Bluff"), Some(-25))]);
+    assert_eq!(v.steps[0].text.as_deref(), Some("Go."));
+    let kinds: Vec<_> = v.relations.iter().map(|r| r.relation.kind).collect();
+    assert_eq!(kinds, [RelationKind::Rewards, RelationKind::Parties]);
+}
+
+#[tokio::test]
+async fn npc_view_shows_spawns_with_coordinates() {
+    let db = seeded().await;
+    let v = reader(&db)
+        .await
+        .npc_view(NpcId::new(5))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(v.npc, common::fixture::npc(5, "Five"));
+    assert_eq!(v.spawns.total, 1);
+    let s = &v.spawns.shown[0];
+    assert_eq!(
+        (s.zone.as_deref(), s.x_pct, s.y_pct),
+        (Some("Durotar"), Some(46.2), Some(9.3))
+    );
+    let kinds: Vec<_> = v.relations.iter().map(|r| r.relation.kind).collect();
+    assert_eq!(kinds, [RelationKind::Drops, RelationKind::Quests]);
+}
+
+#[tokio::test]
+async fn instance_spawns_name_the_map_without_coordinates() {
+    let db = seeded().await;
+    let v = reader(&db)
+        .await
+        .npc_view(NpcId::new(6))
+        .await
+        .unwrap()
+        .unwrap();
+    let s = &v.spawns.shown[0];
+    assert_eq!(
+        (s.zone.as_deref(), s.x_pct, s.y_pct),
+        (Some("Kalimdor"), None, None)
+    );
+}
+
+#[tokio::test]
+async fn object_view_lists_contents() {
+    let db = seeded().await;
+    let v = reader(&db)
+        .await
+        .object_view(ObjectId::new(31))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(v.object.name.as_deref(), Some("Old Lion Statue"));
+    assert_eq!(v.spawns.total, 0);
+    assert_eq!(v.relations[0].relation.kind, RelationKind::Contains);
+    assert_eq!(entities(&v.relations[0]), ["item:647"]);
+}
+
+#[tokio::test]
+async fn removed_entities_still_open_with_a_flag() {
+    let db = seeded().await;
+    let mut c = view_catalog();
+    c.npcs.retain(|n: &Npc| n.id.get() != 6);
+    db.catalog.apply(&c, &run()).await.unwrap();
+    let v = reader(&db)
+        .await
+        .npc_view(NpcId::new(6))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(v.removed);
+}
+
+#[tokio::test]
+async fn unknown_ids_are_none() {
+    let db = seeded().await;
+    let r = reader(&db).await;
+    assert!(r.item_view(ItemId::new(424_242)).await.unwrap().is_none());
+    assert!(r.quest_view(QuestId::new(424_242)).await.unwrap().is_none());
+    assert!(r.npc_view(NpcId::new(424_242)).await.unwrap().is_none());
+    assert!(
+        r.object_view(ObjectId::new(424_242))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Reads the real local catalog: `BOT_DATABASE_URL=... cargo test --test read -- --ignored`.
+#[tokio::test]
+#[ignore = "needs a real ingested database in BOT_DATABASE_URL"]
+async fn real_destiny_and_vancleef_views() {
+    let url = std::env::var("BOT_DATABASE_URL").unwrap();
+    let r = PgReader::connect(&url).await.unwrap();
+    let d = r.item_view(ItemId::new(647)).await.unwrap().unwrap();
+    let w = d.item.stats.as_ref().unwrap().weapon.unwrap();
+    assert_eq!((w.min, w.max, w.speed_ms), (155, 233, 3600));
+    let v = r.npc_view(NpcId::new(639)).await.unwrap().unwrap();
+    println!(
+        "Destiny relations: {:?}",
+        d.relations
+            .iter()
+            .map(|p| (p.relation.kind, p.total))
+            .collect::<Vec<_>>()
+    );
+    println!("VanCleef: {:?} spawns {:?}", v.npc.name, v.spawns);
+    println!(
+        "VanCleef relations: {:?}",
+        v.relations
+            .iter()
+            .map(|p| (p.relation.kind, p.total))
+            .collect::<Vec<_>>()
+    );
+    // forever-db has no dungeon spawns, so check an open-world NPC instead.
+    let hogger = r.npc_view(NpcId::new(448)).await.unwrap().unwrap();
+    println!("Hogger spawns {:?}", hogger.spawns);
+    assert!(hogger.spawns.total > 0 && hogger.spawns.shown[0].x_pct.is_some());
+    assert!(
+        v.relations
+            .iter()
+            .any(|p| p.relation.kind == RelationKind::Drops && p.total > 0)
+    );
+}
