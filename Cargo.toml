@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 wowbot-domain = { path = "crates/domain" }
 wowbot-ingest-core = { path = "crates/ingest" }
+wowbot-app = { path = "crates/app" }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 serde = { version = "1", features = ["derive"] }

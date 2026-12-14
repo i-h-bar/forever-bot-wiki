@@ -3673,6 +3673,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wowbot-app"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "tokio",
+ "tracing",
+ "wowbot-domain",
+]
+
+[[package]]
 name = "wowbot-domain"
 version = "0.1.0"
 dependencies = [
