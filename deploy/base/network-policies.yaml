@@ -1,0 +1,133 @@
+# Default deny in the namespace, then exactly what each pod needs (spec section 11).
+# FQDN rules only work with the DNS rule: Cilium learns the IPs from the DNS answers.
+# After changes, look for drops with: hubble observe -n wowbot --verdict DROPPED
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dns
+spec:
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "*"
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bot
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: bot
+  ingress:
+    # kubelet probes come from the node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+  egress:
+    - toFQDNs:
+        - matchName: discord.com
+        - matchPattern: "*.discord.gg"
+        - matchName: gateway.discord.gg
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: wowbot-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ingest
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: ingest
+  egress:
+    - toFQDNs:
+        - matchName: api.github.com
+        - matchName: github.com
+        - matchName: objects.githubusercontent.com
+        - matchName: release-assets.githubusercontent.com
+        - matchName: raw.githubusercontent.com
+        - matchName: wago.tools
+        - matchName: discord.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: wowbot-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+---
+# CloudNativePG instance (and its bootstrap job) pods.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: postgres
+spec:
+  endpointSelector:
+    matchLabels:
+      cnpg.io/cluster: wowbot-db
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: wowbot
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    # The operator checks instance status (8000) and connects to Postgres.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: cnpg-system
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+            - port: "5432"
+              protocol: TCP
+  egress:
+    # The instance manager watches its Cluster through the API server.
+    - toEntities:
+        - kube-apiserver
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: wowbot-db
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP

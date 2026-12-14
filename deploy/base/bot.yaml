@@ -1,0 +1,77 @@
+# The Discord bot. One replica only: two would both answer every link.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wowbot
+  labels:
+    app.kubernetes.io/name: wowbot
+    app.kubernetes.io/component: bot
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wowbot
+      app.kubernetes.io/component: bot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wowbot
+        app.kubernetes.io/component: bot
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bot
+          image: ghcr.io/i-h-bar/wowbot
+          env:
+            - name: DISCORD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wowbot-discord
+                  key: DISCORD_TOKEN
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wowbot-db-bot
+                  key: password
+            # Must come after DB_PASSWORD for $(DB_PASSWORD) to expand.
+            - name: BOT_DATABASE_URL
+              value: postgres://wowbot_bot:$(DB_PASSWORD)@wowbot-db-rw.wowbot.svc:5432/wowbot
+          envFrom:
+            - configMapRef:
+                name: wowbot-config
+          ports:
+            - name: probes
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: probes
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probes
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

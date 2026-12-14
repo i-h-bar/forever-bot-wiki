@@ -1,0 +1,6 @@
+# The home cluster. The deploy script layers the image digests on top of this.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: wowbot
+resources:
+  - ../../base

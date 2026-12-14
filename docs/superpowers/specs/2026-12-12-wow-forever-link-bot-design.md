@@ -675,8 +675,10 @@ public view, so every interaction on one answers with a new ephemeral reply for 
 - **ingest:** CronJob as in section 9.
 - **postgres:** CloudNativePG `Cluster`, one instance, managed roles `wowbot_ingest` and
   `wowbot_bot`, credentials in generated Secrets. The operator lives in its own namespace.
-- Secrets: Discord token as a Kubernetes Secret created by hand or from a secret manager. Never in
-  git. (Sealed Secrets or SOPS is the builder's call.)
+- Secrets: the Discord token (and optional alert webhook URL) live in the GitHub `production`
+  environment and the deploy runner writes them into Kubernetes Secrets; database passwords are
+  generated in the cluster. Never in git. See
+  `docs/superpowers/specs/2026-12-14-plan-3-deployment-design.md`.
 - Manifests: Kustomize under `deploy/` (base plus a `home` overlay).
 
 ### Pod hardening
@@ -703,8 +705,9 @@ the list.
 
 ### Images
 
-Multi-stage Dockerfile with cargo-chef, `x86_64-unknown-linux-musl` target, final stage
-`gcr.io/distroless/static-debian12:nonroot`. One image per binary.
+Multi-stage Dockerfile with cargo-chef, glibc build on `rust:<toolchain>-bookworm`, final stage
+`gcr.io/distroless/cc-debian12:nonroot` (superseded from musl/static by the Plan 3 design: aws-lc
+needs a C toolchain, simplest on glibc). One image per binary, two targets in one Dockerfile.
 
 - Images are pushed to **GitHub Container Registry** (`ghcr.io/<owner>/wowbot` and
   `ghcr.io/<owner>/wowbot-ingest`) by CI on GitHub Actions. Images are **public** (*builder's
@@ -712,8 +715,9 @@ Multi-stage Dockerfile with cargo-chef, `x86_64-unknown-linux-musl` target, fina
 - Manifests reference images by digest (or immutable tag), not `latest`.
 - The node pulls images itself (containerd), which pod network policies do not affect; the VM
   only needs outbound internet, no inbound.
-- Deploys are `kubectl apply -k deploy/overlays/home` run by hand after CI publishes. GitOps is
-  left for later.
+- Deploys are automatic on every merge into `main`: GitHub Actions checks, builds and publishes,
+  then a self-hosted runner on the VM migrates and rolls the bot (Plan 3 design). GitOps is left
+  for later.
 
 ## 12. Testing
 

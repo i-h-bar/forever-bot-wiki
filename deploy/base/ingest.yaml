@@ -1,0 +1,149 @@
+# The catalog ingest: every 30 minutes (exits in seconds when nothing changed),
+# plus a suspended template for forced manual runs:
+#   kubectl -n wowbot create job --from=cronjob/wowbot-ingest-force manual-$(date +%s)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wowbot-ingest
+  labels:
+    app.kubernetes.io/name: wowbot
+    app.kubernetes.io/component: ingest
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: wowbot
+            app.kubernetes.io/component: ingest
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ingest
+              image: ghcr.io/i-h-bar/wowbot-ingest
+              env:
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: wowbot-db-ingest
+                      key: password
+                - name: DATABASE_URL
+                  value: postgres://wowbot_ingest:$(DB_PASSWORD)@wowbot-db-rw.wowbot.svc:5432/wowbot
+                - name: ALERT_WEBHOOK_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: wowbot-alerts
+                      key: ALERT_WEBHOOK_URL
+                      optional: true
+              envFrom:
+                - configMapRef:
+                    name: wowbot-config
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wowbot-ingest-force
+  labels:
+    app.kubernetes.io/name: wowbot
+    app.kubernetes.io/component: ingest
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: wowbot
+            app.kubernetes.io/component: ingest
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ingest
+              image: ghcr.io/i-h-bar/wowbot-ingest
+              env:
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: wowbot-db-ingest
+                      key: password
+                - name: DATABASE_URL
+                  value: postgres://wowbot_ingest:$(DB_PASSWORD)@wowbot-db-rw.wowbot.svc:5432/wowbot
+                - name: ALERT_WEBHOOK_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: wowbot-alerts
+                      key: ALERT_WEBHOOK_URL
+                      optional: true
+                - name: INGEST_FORCE
+                  value: "1"
+                - name: INGEST_SKIP_COUNT_CHECK
+                  value: "1"
+              envFrom:
+                - configMapRef:
+                    name: wowbot-config
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

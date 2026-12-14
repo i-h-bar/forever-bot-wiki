@@ -8,6 +8,25 @@ async fn migrations_apply_twice_cleanly() {
     db.catalog.migrate().await.unwrap();
 }
 
+/// `CloudNativePG` creates the database with CONNECT revoked from PUBLIC, so
+/// the bot role needs its own grant to log in at all.
+#[tokio::test]
+async fn bot_role_connects_without_public_connect() {
+    let db = common::test_db().await;
+    let admin = sqlx::PgPool::connect(&db.admin_url).await.unwrap();
+    sqlx::query("REVOKE CONNECT ON DATABASE postgres FROM PUBLIC")
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+    let bot = sqlx::PgPool::connect(&db.bot_url).await.unwrap();
+    let one: i32 = sqlx::query_scalar("SELECT 1")
+        .fetch_one(&bot)
+        .await
+        .unwrap();
+    assert_eq!(one, 1);
+}
+
 #[tokio::test]
 async fn bot_role_can_read_catalog_only() {
     let db = common::test_db().await;

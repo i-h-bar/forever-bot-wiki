@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wowbot-config
+data:
+  RUST_LOG: info
+  PROBE_ADDR: 0.0.0.0:8080
