@@ -30,6 +30,8 @@ url = { version = "2.5", features = ["serde"] }
 wiremock = "0.6"
 testcontainers-modules = { version = "0.15", features = ["postgres"] }
 twilight-model = "0.18"
+twilight-gateway = { version = "0.18", default-features = false }
+twilight-http = { version = "0.18", default-features = false }
 insta = { version = "1", features = ["json"] }
 
 [workspace.lints.rust]

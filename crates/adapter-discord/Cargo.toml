@@ -10,6 +10,10 @@ publish.workspace = true
 wowbot-domain.workspace = true
 wowbot-app.workspace = true
 twilight-model.workspace = true
+twilight-gateway = { workspace = true, features = ["rustls-webpki-roots", "zlib"] }
+twilight-http = { workspace = true, features = ["rustls-webpki-roots", "decompression"] }
+tokio.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
