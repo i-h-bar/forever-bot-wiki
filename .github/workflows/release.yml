@@ -65,9 +65,12 @@ jobs:
 
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, wowbot-deploy]
     environment: production
-    timeout-minutes: 60
+    # deploy.sh can wait 35 min for a scheduled ingest, 35 for the migration
+    # and 5 for the rollout; GitHub must not kill it before it reports.
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:

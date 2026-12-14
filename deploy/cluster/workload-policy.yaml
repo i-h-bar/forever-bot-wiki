@@ -1,0 +1,61 @@
+# Limits what the deploy runner's identity may run, so holding its kubeconfig
+# is not a way to read the database Secrets: every Deployment, Job or CronJob
+# it creates or changes must run only our own images, by digest, as shipped.
+# No command or args override, no init containers, no other ServiceAccount,
+# no token, and no volumes but emptyDir. Controllers (the CronJob and
+# Deployment controllers) are not the deployer, so their own Jobs, ReplicaSets
+# and Pods are unaffected. Tested by scripts/test-cluster-policy.sh.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: wowbot-deployer-workloads
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+      - apiGroups: ["batch"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs", "cronjobs"]
+  matchConditions:
+    - name: deployer-only
+      expression: "request.userInfo.username == 'system:serviceaccount:wowbot:deployer'"
+  variables:
+    - name: pod
+      expression: >-
+        request.kind.kind == 'CronJob'
+          ? object.spec.jobTemplate.spec.template.spec
+          : object.spec.template.spec
+  validations:
+    - expression: >-
+        variables.pod.containers.all(c,
+          c.image.matches('^ghcr\\.io/i-h-bar/wowbot(-ingest)?@sha256:[0-9a-f]{64}$'))
+      message: containers must run ghcr.io/i-h-bar/wowbot or wowbot-ingest by digest
+    - expression: "variables.pod.containers.all(c, !has(c.command) && !has(c.args))"
+      message: containers must not override the image's command or args
+    - expression: >-
+        (!has(variables.pod.initContainers) || size(variables.pod.initContainers) == 0) &&
+        (!has(variables.pod.ephemeralContainers) || size(variables.pod.ephemeralContainers) == 0)
+      message: init and ephemeral containers are not allowed
+    - expression: >-
+        (!has(variables.pod.serviceAccountName) || variables.pod.serviceAccountName == 'default') &&
+        (!has(variables.pod.serviceAccount) || variables.pod.serviceAccount == 'default')
+      message: pods must use the default ServiceAccount
+    - expression: >-
+        has(variables.pod.automountServiceAccountToken) &&
+        variables.pod.automountServiceAccountToken == false
+      message: automountServiceAccountToken must be false
+    - expression: "!has(variables.pod.volumes) || variables.pod.volumes.all(v, has(v.emptyDir))"
+      message: only emptyDir volumes are allowed
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: wowbot-deployer-workloads
+spec:
+  policyName: wowbot-deployer-workloads
+  validationActions: ["Deny"]

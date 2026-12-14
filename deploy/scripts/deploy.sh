@@ -5,7 +5,7 @@
 # Environment:
 #   BOT_IMAGE, INGEST_IMAGE  full references by digest (repo@sha256:...)
 #   DISCORD_TOKEN            the production bot's token (required)
-#   ALERT_WEBHOOK_URL        optional; when empty the alerts Secret is removed
+#   ALERT_WEBHOOK_URL        optional; empty means no alerts (stored empty)
 #   KUBECONFIG               the deployer ServiceAccount's kubeconfig
 #   DRY_RUN=1                print what would run (secrets never included)
 #
@@ -71,18 +71,14 @@ EOF
 
 log "syncing Secrets"
 discord=$(secret_manifest wowbot-discord DISCORD_TOKEN "$DISCORD_TOKEN")
+# Both Secrets are pre-created by install.sh; the deployer may only patch
+# them (no create or delete). An empty webhook URL means no alerts.
+alerts=$(secret_manifest wowbot-alerts ALERT_WEBHOOK_URL "${ALERT_WEBHOOK_URL:-}")
 # Server-side apply keeps the values out of a last-applied annotation.
 k apply --server-side --field-manager=wowbot-deploy -f "$discord"
-hashed=("$discord")
-if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
-    alerts=$(secret_manifest wowbot-alerts ALERT_WEBHOOK_URL "$ALERT_WEBHOOK_URL")
-    k apply --server-side --field-manager=wowbot-deploy -f "$alerts"
-    hashed+=("$alerts")
-else
-    k delete secret wowbot-alerts --ignore-not-found
-fi
+k apply --server-side --field-manager=wowbot-deploy -f "$alerts"
 # Changes to the Secrets restart the bot through this pod annotation.
-secret_hash=$(cat "${hashed[@]}" | sha256sum | cut -c1-16)
+secret_hash=$(cat "$discord" "$alerts" | sha256sum | cut -c1-16)
 
 # --- Rendering ---------------------------------------------------------------
 

@@ -5,6 +5,8 @@
 #   sudo deploy/cluster/install.sh                         # install / converge
 #   sudo deploy/cluster/install.sh runner-kubeconfig PATH [OWNER]
 #       # write the deploy runner's namespace-scoped kubeconfig (mode 0600)
+#   sudo deploy/cluster/install.sh runner-hook RUNNER_DIR
+#       # refuse every runner job except release.yml on main
 #
 # Installs k3s (no flannel, kube-proxy, traefik or servicelb), Cilium with
 # Hubble, CloudNativePG, then the namespace, the runner's RBAC and Postgres.
@@ -144,6 +146,12 @@ apply_cluster() {
     kubectl apply -f "$here/namespace.yaml" >/dev/null
     ensure_role_secret wowbot-db-ingest wowbot_ingest
     ensure_role_secret wowbot-db-bot wowbot_bot
+    # The deploy runner fills these from GitHub but may not create them.
+    local s
+    for s in wowbot-discord wowbot-alerts; do
+        kubectl -n "$NS" get secret "$s" >/dev/null 2>&1 ||
+            kubectl -n "$NS" create secret generic "$s" >/dev/null
+    done
     kubectl apply -k "$here"
 }
 
@@ -200,6 +208,19 @@ EOF
     log "wrote $path"
 }
 
+# Installs the job-started hook root-owned (the runner user cannot change it)
+# and points the runner at it. Restart the runner service afterwards.
+runner_hook() {
+    local dir=${1:?usage: install.sh runner-hook RUNNER_DIR}
+    [ -f "$dir/config.sh" ] || die "$dir is not a runner directory"
+    install -d -o root -g root -m 0755 /usr/local/lib/wowbot
+    install -o root -g root -m 0755 "$here/runner-allow-job.sh" /usr/local/lib/wowbot/runner-allow-job.sh
+    touch "$dir/.env"
+    sed -i '/^ACTIONS_RUNNER_HOOK_JOB_STARTED=/d' "$dir/.env"
+    echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/wowbot/runner-allow-job.sh' >>"$dir/.env"
+    log "runner hook installed; restart the runner service to load it"
+}
+
 main() {
     require_root
     case "${1:-install}" in
@@ -217,7 +238,11 @@ main() {
         shift
         runner_kubeconfig "$@"
         ;;
-    *) die "unknown command: $1 (expected install or runner-kubeconfig)" ;;
+    runner-hook)
+        shift
+        runner_hook "$@"
+        ;;
+    *) die "unknown command: $1 (expected install, runner-kubeconfig or runner-hook)" ;;
     esac
 }
 

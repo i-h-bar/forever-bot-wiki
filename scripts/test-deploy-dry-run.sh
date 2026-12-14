@@ -54,8 +54,11 @@ done
     [ "$waited" -lt "$roll" ] && [ "$roll" -lt "$status" ] ||
     fail "steps out of order: migrate=$migrate create=$created wait=$waited roll=$roll status=$status"
 
-grep -qE '^kubectl delete secret wowbot-alerts --ignore-not-found' <<<"$out" ||
-    fail "an empty ALERT_WEBHOOK_URL must delete wowbot-alerts"
+# The deployer may not create or delete Secrets, only patch the two
+# pre-created ones, so an unset webhook is written as an empty value.
+grep -q 'delete secret' <<<"$out" && fail "deploy.sh must never delete Secrets"
+grep -qE '^kubectl apply --server-side .*wowbot-alerts' <<<"$out" ||
+    fail "an empty ALERT_WEBHOOK_URL must still be applied (as empty) to wowbot-alerts"
 
 out=$(run 'https://discord.com/api/webhooks/1/hook-SECRET') || fail "deploy.sh failed with a webhook"
 grep -q 'hook-SECRET' <<<"$out" && fail "the webhook URL appeared in the output"

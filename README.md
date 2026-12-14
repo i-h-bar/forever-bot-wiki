@@ -102,8 +102,9 @@ Every merge into `main` deploys itself (`.github/workflows/release.yml`):
    If the migration ingest fails, the job's logs show in the Actions run and the running bot is
    left as it was. The schedule stays paused until the next successful deploy.
 
-Pull requests only run `ci.yml` on GitHub's machines: nothing from a pull request ever runs on
-the VM. To redeploy without a new commit, run the **release** workflow by hand from `main`.
+Pull requests only run `ci.yml` on GitHub's machines. Nothing from a pull request runs on the VM:
+the runner's job-started hook refuses anything but `release.yml` on `main` (see
+"Bootstrapping the VM"). To redeploy without a new commit, run the **release** workflow by hand from `main`.
 
 ### Day to day (on the VM)
 
@@ -145,16 +146,24 @@ One-time setup of the home cluster. Everything here is idempotent.
    Then, as your sudo user, in that directory: `sudo ./svc.sh install gh-runner && sudo ./svc.sh start`.
 5. **Give the runner its kubeconfig:**
    `sudo deploy/cluster/install.sh runner-kubeconfig /home/gh-runner/.kube/wowbot-deployer gh-runner`.
-   It can manage the app in `wowbot` and the two synced Secrets, and nothing else: no database
-   Secrets, and nothing cluster-wide.
-6. **GitHub settings** (repository *Settings*):
+   It can manage the app in `wowbot` and update the two synced Secrets, and nothing else. It
+   can't create or delete Secrets, and an admission policy (`deploy/cluster/workload-policy.yaml`)
+   lets it run only our own images, by digest, as shipped. So it can't reach the database
+   Secrets, and it has nothing cluster-wide.
+6. **Lock the runner to releases:**
+   `sudo deploy/cluster/install.sh runner-hook /home/gh-runner/actions-runner`, then
+   `sudo systemctl restart 'actions.runner.*'`. A root-owned job-started hook
+   (`deploy/cluster/runner-allow-job.sh`) then refuses every job except `release.yml` on `main`
+   of this repository. This holds even if a fork's pull request workflows are approved by
+   mistake.
+7. **GitHub settings** (repository *Settings*):
    - *Environments → New environment* `production`:
      - deployment branches: **`main` only**;
      - secrets: `DISCORD_TOKEN` (the production bot's token) and, optionally, `ALERT_WEBHOOK_URL`.
    - *Actions → General → Fork pull request workflows*: require approval for all external
      contributors.
    - *Branches*: protect `main`, requiring a pull request and the `check` status.
-7. **First deploy.** Merge into `main` (or run **release** by hand). The first ingest on an empty
+8. **First deploy.** Merge into `main` (or run **release** by hand). The first ingest on an empty
    database is a full load and takes a few minutes.
    - GHCR creates both packages as **private**. After the first push, open each package's
      *Package settings* and make it **public**; the cluster has no pull credentials.
@@ -169,7 +178,9 @@ the first ingest.
 The Postgres tests start throwaway `postgres:17` containers, so Docker must be running.
 
 `scripts/check-deploy.sh` validates the Kubernetes manifests (kubeconform and the pod-security
-rules), shellchecks the scripts and dry-runs the deploy script. It needs `kubectl` and Docker.
+rules), shellchecks the scripts, and dry-runs the deploy script and the runner hook. It needs
+`kubectl` and Docker. `scripts/test-cluster-policy.sh` checks the runner's permissions and the
+admission policy against a throwaway k3s in Docker (about a minute).
 
 ## Licence
 

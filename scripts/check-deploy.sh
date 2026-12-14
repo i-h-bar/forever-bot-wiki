@@ -63,9 +63,16 @@ if grep -qE '^kind: (Secret|Namespace)$' <<<"$overlay"; then
     fail "the app overlay must not contain Secrets or the Namespace"
 fi
 
+# Worst case in deploy.sh: 35 min waiting for a scheduled ingest, 35 min for
+# the migration job and 5 min of rollout. GitHub must not kill it first.
+timeout=$(yq '.jobs.deploy.timeout-minutes' - <.github/workflows/release.yml)
+[ "$timeout" -ge 80 ] || fail "release.yml deploy timeout-minutes is $timeout; deploy.sh can take 75"
+
 mapfile -t scripts < <(find deploy scripts -name '*.sh' -type f | sort)
 docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x "${scripts[@]}"
+# test-cluster-policy.sh needs a privileged k3s container; run it on its own.
 for t in scripts/test-*.sh; do
+    [ "$t" = scripts/test-cluster-policy.sh ] && continue
     if [ -e "$t" ]; then "$t"; fi
 done
 echo "check-deploy: all ok"

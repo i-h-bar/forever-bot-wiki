@@ -1,7 +1,9 @@
 # What the self-hosted deploy runner may do: apply the app manifests in
 # namespace wowbot, run the migration job, watch rollouts, read logs, and
-# write the two Secrets synced from GitHub. Nothing cluster-wide, and no
-# access to the database Secrets.
+# update the two Secrets synced from GitHub (pre-created by install.sh).
+# Nothing cluster-wide and no other Secrets: it cannot create Secrets (a
+# service-account-token Secret would hand it another identity), and the
+# workloads it may create are limited by workload-policy.yaml.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -42,14 +44,10 @@ rules:
   - apiGroups: [""]
     resources: ["pods", "pods/log", "events"]
     verbs: ["get", "list", "watch"]
-  # create cannot be limited by name; everything else is, to the two synced Secrets.
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["create"]
   - apiGroups: [""]
     resources: ["secrets"]
     resourceNames: ["wowbot-discord", "wowbot-alerts"]
-    verbs: ["get", "update", "patch", "delete"]
+    verbs: ["get", "update", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
