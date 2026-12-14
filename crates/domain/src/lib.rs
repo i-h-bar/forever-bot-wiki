@@ -13,6 +13,7 @@ pub use ids::{
 pub use money::Money;
 pub use versions::{ForeverDbVersion, ItemDbCommit, SourceVersions};
 pub mod catalog;
+pub mod difficulty;
 pub mod item;
 pub mod lookup;
 pub mod names;
@@ -24,6 +25,7 @@ pub mod world;
 pub mod wowhead;
 
 pub use catalog::{CatalogData, RowCounts};
+pub use difficulty::*;
 pub use item::*;
 pub use lookup::*;
 pub use names::*;
