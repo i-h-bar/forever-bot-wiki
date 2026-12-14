@@ -3652,6 +3652,7 @@ dependencies = [
  "testcontainers-modules",
  "tokio",
  "tracing",
+ "wowbot-app",
  "wowbot-domain",
  "wowbot-ingest-core",
 ]

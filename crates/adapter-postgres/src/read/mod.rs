@@ -1,0 +1,83 @@
+//! The bot's read-only view of the catalog.
+
+mod relations;
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use wowbot_app::{Catalog, CatalogError};
+use wowbot_domain::{
+    DataVersion, ItemId, ItemView, NpcId, NpcView, ObjectId, ObjectView, QuestId, QuestView,
+    Relation, RelationPage,
+};
+
+fn cat_err(e: sqlx::Error) -> CatalogError {
+    CatalogError(Box::new(e))
+}
+
+/// Reads the catalog as the bot's read-only role.
+#[derive(Debug, Clone)]
+pub struct PgReader {
+    pool: PgPool,
+}
+
+impl PgReader {
+    /// Connects to `url`.
+    ///
+    /// # Errors
+    /// [`CatalogError`] if the database cannot be reached.
+    pub async fn connect(url: &str) -> Result<Self, CatalogError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .acquire_timeout(Duration::from_secs(2))
+            .connect(url)
+            .await
+            .map_err(cat_err)?;
+        Ok(Self { pool })
+    }
+}
+
+#[expect(
+    clippy::unused_async_trait_impl,
+    reason = "view queries replace these stubs in the next task"
+)]
+impl Catalog for PgReader {
+    async fn item_view(&self, _id: ItemId) -> Result<Option<ItemView>, CatalogError> {
+        Ok(None)
+    }
+
+    async fn quest_view(&self, _id: QuestId) -> Result<Option<QuestView>, CatalogError> {
+        Ok(None)
+    }
+
+    async fn npc_view(&self, _id: NpcId) -> Result<Option<NpcView>, CatalogError> {
+        Ok(None)
+    }
+
+    async fn object_view(&self, _id: ObjectId) -> Result<Option<ObjectView>, CatalogError> {
+        Ok(None)
+    }
+
+    async fn relation_page(
+        &self,
+        rel: Relation,
+        page: u16,
+    ) -> Result<Option<RelationPage>, CatalogError> {
+        relations::relation_page(&self.pool, rel, page).await
+    }
+
+    async fn data_version(&self) -> Result<Option<DataVersion>, CatalogError> {
+        let row: Option<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT forever_db_version, wowf_build FROM catalog.data_version")
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(cat_err)?;
+        Ok(row.and_then(|(fdb, build)| {
+            Some(DataVersion {
+                forever_db: fdb?,
+                client_build: build?,
+            })
+        }))
+    }
+}
