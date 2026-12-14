@@ -33,6 +33,9 @@ twilight-model = "0.18"
 twilight-gateway = { version = "0.18", default-features = false }
 twilight-http = { version = "0.18", default-features = false }
 insta = { version = "1", features = ["json"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+tower = { version = "0.5", features = ["util"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

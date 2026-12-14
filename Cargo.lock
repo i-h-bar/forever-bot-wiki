@@ -161,6 +161,8 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "itoa",
  "matchit",
  "memchr",
@@ -169,6 +171,7 @@ dependencies = [
  "pin-project-lite",
  "serde_core",
  "sync_wrapper",
+ "tokio",
  "tower",
  "tower-layer",
  "tower-service",
@@ -3847,6 +3850,24 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wowbot"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "rustls",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "wowbot-adapter-discord",
+ "wowbot-adapter-postgres",
+ "wowbot-app",
+ "wowbot-domain",
+]
 
 [[package]]
 name = "wowbot-adapter-alert-webhook"
