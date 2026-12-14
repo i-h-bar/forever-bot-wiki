@@ -1,0 +1,53 @@
+# wowbot
+
+A Discord bot that turns Wowhead links for **WoW Forever** into rich, in-channel views of
+items, quests and NPCs. Data is ingested ahead of time from
+[Polestar](https://github.com/fitzforge/polestar) and [wago.tools](https://wago.tools) into
+Postgres; Wowhead is never called. See `docs/superpowers/specs/` for the design.
+
+## Run the ingest locally
+
+Needs Rust 1.100 and Docker.
+
+```sh
+docker compose -f dev/compose.yaml up -d      # Postgres 17 on localhost:5433
+DATABASE_URL=postgres://wowbot_ingest:wowbot_ingest@localhost:5433/wowbot \
+  cargo run -p wowbot-ingest --release
+```
+
+The first run downloads about 40 MB and writes about 26,000 items, 15,000 NPCs, 6,000
+quests and 100,000 spawns. It exits `0` when the catalog is current (`Unchanged` or
+`Applied` in the JSON log) and `1` on any failure. Later runs do nothing until Polestar
+publishes a new forever-db release or changes its item database; changed rows are upserted
+in place, and rows that disappear upstream are soft-deleted (`removed_run`), never dropped.
+
+The bot reads with the `wowbot_bot` role, which can only `SELECT` from the `catalog` schema:
+
+```sh
+psql postgres://wowbot_bot:wowbot_bot@localhost:5433/wowbot \
+  -c "select name, damage_min, damage_max, speed_ms from catalog.item where id = 647"
+```
+
+### Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | (required) | Postgres URL for the ingest role, which owns the schemas. |
+| `INGEST_FORCE` | off | `1` or `true`: apply even when source versions are unchanged. An identical re-apply changes nothing. |
+| `INGEST_SKIP_COUNT_CHECK` | off | `1` or `true`: skip the rule that fails a run when a table's row count moves more than 10% since the last run. Use after checking a big upstream change is real. |
+| `ALERT_WEBHOOK_URL` | none | Discord webhook for failure alerts. Each distinct failure alerts once. |
+| `GITHUB_TOKEN` | none | Optional; raises the GitHub API rate limit. Sent only to the API. |
+| `POLESTAR_REPO` | `fitzforge/polestar` | Source repository. |
+| `GITHUB_API_URL` | `https://api.github.com` | |
+| `GITHUB_RAW_URL` | `https://raw.githubusercontent.com` | |
+| `WAGO_URL` | `https://wago.tools` | |
+| `RUST_LOG` | `info` | Log filter. |
+
+## Development
+
+`scripts/check.sh` runs rustfmt, clippy (pedantic, nursery, no panics) and every test.
+The Postgres tests start throwaway `postgres:17` containers, so Docker must be running.
+
+## Licence
+
+GPL-3.0-only. Data credits are in `NOTICE.md`.

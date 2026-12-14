@@ -1,0 +1,11 @@
+services:
+  postgres:
+    image: postgres:17
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: wowbot_ingest
+      POSTGRES_PASSWORD: wowbot_ingest
+      POSTGRES_DB: wowbot
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
