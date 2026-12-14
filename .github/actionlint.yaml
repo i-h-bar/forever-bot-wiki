@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # The deploy runner on the home VM (see README, "Bootstrapping the VM").
+  labels:
+    - wowbot-deploy

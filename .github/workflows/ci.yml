@@ -1,11 +1,10 @@
-# Checks for every pull request and every push to main. Runs on GitHub-hosted
-# runners only: nothing here may ever target the self-hosted deploy runner.
+# Checks for every pull request, and the first stage of every release (which
+# calls this on each push to main). Runs on GitHub-hosted runners only:
+# nothing here may ever target the self-hosted deploy runner.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_call:
 
 permissions:
