@@ -62,12 +62,14 @@ pulling changes that add migrations).
 
    `84992` is View Channels, Send Messages, Embed Links and Read Message History. The bot never
    edits or deletes anyone's message.
-5. Run it as the read-only role:
+5. Run it:
 
    ```sh
-   set -a; . ./.env; set +a
-   DATABASE_URL=$BOT_DATABASE_URL cargo run -p wowbot
+   cargo run -p wowbot
    ```
+
+   The bot reads `.env` from the working directory (or a parent) at startup. Variables already
+   set in the environment take precedence.
 
 Post `https://www.wowhead.com/forever/item=647` in a channel the bot can see and it replies with
 the item. Links inside `` `code` `` or `||spoilers||` are ignored, as is the same link in the same
@@ -77,7 +79,8 @@ channel** button.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DISCORD_TOKEN` | (required) | Bot token (secret, never logged). |
-| `DATABASE_URL` | (required) | `postgres://` URL for the read-only `wowbot_bot` role. |
+| `BOT_DATABASE_URL` | (required, or `DATABASE_URL`) | `postgres://` URL for the read-only `wowbot_bot` role. Preferred over `DATABASE_URL`, so a `.env` shared with the ingest still connects read-only. |
+| `DATABASE_URL` | | Used when `BOT_DATABASE_URL` is unset. |
 | `PROBE_ADDR` | `0.0.0.0:8080` | `GET /livez` answers `ok`; `GET /readyz` answers `ready` once the gateway is connected and Postgres responds within 1 s, otherwise 503. |
 | `RUST_LOG` | `info` | Log filter. |
 

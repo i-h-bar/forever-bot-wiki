@@ -61,11 +61,16 @@ impl Config {
     /// Reads settings through `get`.
     ///
     /// # Errors
+    /// `BOT_DATABASE_URL` is preferred over `DATABASE_URL`, so a shared `.env`
+    /// that also holds the ingest owner's URL still connects as the read-only role.
+    ///
     /// [`ConfigError`] for a missing token or URL, a non-Postgres URL, or a bad probe address.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let var = |k: &str| get(k).filter(|v| !v.trim().is_empty());
         let discord_token = var("DISCORD_TOKEN").ok_or(ConfigError::Missing("DISCORD_TOKEN"))?;
-        let database_url = var("DATABASE_URL").ok_or(ConfigError::Missing("DATABASE_URL"))?;
+        let database_url = var("BOT_DATABASE_URL")
+            .or_else(|| var("DATABASE_URL"))
+            .ok_or(ConfigError::Missing("DATABASE_URL"))?;
         let scheme_ok = Url::parse(&database_url)
             .is_ok_and(|u| matches!(u.scheme(), "postgres" | "postgresql"));
         if !scheme_ok {
@@ -138,6 +143,18 @@ mod tests {
         let e = Config::from_lookup(env(&[TOKEN, URL, ("PROBE_ADDR", "nope")])).unwrap_err();
         assert_eq!(e, ConfigError::BadAddr);
         assert!(!e.to_string().contains("nope"));
+    }
+
+    #[test]
+    fn bot_database_url_wins_over_database_url() {
+        let bot = ("BOT_DATABASE_URL", "postgres://wowbot_bot@h/wowbot");
+        let owner = ("DATABASE_URL", "postgres://wowbot_ingest@h/wowbot");
+        let c = Config::from_lookup(env(&[TOKEN, owner, bot])).unwrap();
+        assert_eq!(c.database_url, bot.1);
+        let c = Config::from_lookup(env(&[TOKEN, bot])).unwrap();
+        assert_eq!(c.database_url, bot.1);
+        let c = Config::from_lookup(env(&[TOKEN, owner, ("BOT_DATABASE_URL", " ")])).unwrap();
+        assert_eq!(c.database_url, owner.1);
     }
 
     #[test]

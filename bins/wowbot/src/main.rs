@@ -21,6 +21,9 @@ use probes::ReadyCheck;
 const PING_TIMEOUT: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
+    // Local runs read `.env`; variables already set in the environment win.
+    // Loaded before tracing so `RUST_LOG` in `.env` applies, and before any thread starts.
+    let dotenv = dotenvy::dotenv();
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(
@@ -30,6 +33,12 @@ fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|info| tracing::error!(panic = %info, "panicked")));
     // The workspace enables more than one rustls backend; pick aws-lc-rs explicitly.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    match dotenv {
+        Ok(path) => tracing::info!(path = %path.display(), "loaded .env"),
+        Err(e) if e.not_found() => {}
+        // The error text can quote the offending line, which may hold a secret.
+        Err(_) => tracing::warn!("ignoring unreadable .env"),
+    }
 
     let config = match Config::from_env() {
         Ok(c) => c,
