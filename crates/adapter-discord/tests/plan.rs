@@ -179,6 +179,7 @@ async fn a_link_gets_one_public_reply_and_nothing_else() {
         &app(),
         msg("look https://www.wowhead.com/forever/item=1"),
         t0(),
+        None,
     )
     .await;
     let [
@@ -207,7 +208,8 @@ async fn bots_webhooks_and_unknown_ids_get_nothing() {
                 from_bot: true,
                 ..msg(link)
             },
-            t0()
+            t0(),
+            None
         )
         .await
         .is_empty()
@@ -219,25 +221,40 @@ async fn bots_webhooks_and_unknown_ids_get_nothing() {
                 from_webhook: true,
                 ..msg(link)
             },
-            t0()
+            t0(),
+            None
         )
         .await
         .is_empty()
     );
     assert!(
-        on_message(&a, msg("https://www.wowhead.com/forever/item=424242"), t0())
+        on_message(
+            &a,
+            msg("https://www.wowhead.com/forever/item=424242"),
+            t0(),
+            None
+        )
+        .await
+        .is_empty()
+    );
+    assert!(
+        on_message(&a, msg("no links here"), t0(), None)
             .await
             .is_empty()
     );
-    assert!(on_message(&a, msg("no links here"), t0()).await.is_empty());
 }
 
 #[tokio::test]
 async fn catalog_errors_stay_quiet_in_channel() {
     assert!(
-        on_message(&app(), msg("https://www.wowhead.com/forever/item=66"), t0())
-            .await
-            .is_empty()
+        on_message(
+            &app(),
+            msg("https://www.wowhead.com/forever/item=66"),
+            t0(),
+            None
+        )
+        .await
+        .is_empty()
     );
 }
 
@@ -245,7 +262,7 @@ async fn catalog_errors_stay_quiet_in_channel() {
 async fn three_links_three_replies() {
     let text = "https://www.wowhead.com/forever/item=1 https://www.wowhead.com/forever/item=2 \
                 https://www.wowhead.com/forever/item=3 https://www.wowhead.com/forever/npc=5";
-    let out = on_message(&app(), msg(text), t0()).await;
+    let out = on_message(&app(), msg(text), t0(), None).await;
     assert_eq!(out.len(), 3);
     assert!(out.iter().all(|o| matches!(o, Outgoing::Reply { .. })));
     assert!(json_of(&out[2]).contains("### Item 3"));
@@ -263,7 +280,7 @@ fn json_of(o: &Outgoing) -> String {
 #[tokio::test]
 async fn picking_an_option_opens_an_ephemeral_view_with_share() {
     let values = ["npc:5".to_owned()];
-    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &values)).await;
+    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &values), None).await;
     let r = respond(&out);
     assert_eq!(r.kind, InteractionResponseType::ChannelMessageWithSource);
     let data = r.data.as_ref().unwrap();
@@ -282,7 +299,7 @@ async fn picking_an_option_opens_an_ephemeral_view_with_share() {
 #[tokio::test]
 async fn more_opens_page_one_of_the_list() {
     let values = ["more".to_owned()];
-    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &values)).await;
+    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &values), None).await;
     let r = respond(&out);
     assert_eq!(r.kind, InteractionResponseType::ChannelMessageWithSource);
     let data = r.data.as_ref().unwrap();
@@ -292,14 +309,14 @@ async fn more_opens_page_one_of_the_list() {
 
 #[tokio::test]
 async fn page_buttons_update_the_same_message() {
-    let out = on_component(&app(), button("v1:page:item:1:dropped-by:1")).await;
+    let out = on_component(&app(), button("v1:page:item:1:dropped-by:1"), None).await;
     let r = respond(&out);
     assert_eq!(r.kind, InteractionResponseType::UpdateMessage);
     let data = r.data.as_ref().unwrap();
     assert!(data.flags.unwrap().contains(MessageFlags::IS_COMPONENTS_V2));
     assert!(json(&data.components).contains("Page 2 of 2"));
 
-    let out = on_component(&app(), button("v1:page:item:424242:dropped-by:1")).await;
+    let out = on_component(&app(), button("v1:page:item:424242:dropped-by:1"), None).await;
     let r = respond(&out);
     assert_eq!(r.kind, InteractionResponseType::UpdateMessage);
     assert!(json(r).contains("That's no longer in the game data."));
@@ -307,7 +324,7 @@ async fn page_buttons_update_the_same_message() {
 
 #[tokio::test]
 async fn share_defers_posts_publicly_then_marks_shared() {
-    let out = on_component(&app(), button("v1:share:item:1")).await;
+    let out = on_component(&app(), button("v1:share:item:1"), None).await;
     let [
         Outgoing::Respond {
             response,
@@ -339,7 +356,7 @@ async fn share_defers_posts_publicly_then_marks_shared() {
 
 #[tokio::test]
 async fn sharing_a_missing_entity_only_says_so() {
-    let out = on_component(&app(), button("v1:share:npc:424242")).await;
+    let out = on_component(&app(), button("v1:share:npc:424242"), None).await;
     assert_ephemeral_notice(&out, "That's no longer in the game data.");
 }
 
@@ -353,20 +370,23 @@ async fn stale_ids_say_out_of_date() {
         select("v1:rel:item:1:dropped-by:0", &bad_value),
         select("v1:rel:item:1:dropped-by:0", &no_value),
     ] {
-        assert_ephemeral_notice(&on_component(&app(), c).await, "This menu is out of date.");
+        assert_ephemeral_notice(
+            &on_component(&app(), c, None).await,
+            "This menu is out of date.",
+        );
     }
 }
 
 #[tokio::test]
 async fn missing_entities_and_errors_have_their_own_notices() {
     let missing = ["npc:424242".to_owned()];
-    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &missing)).await;
+    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &missing), None).await;
     assert_ephemeral_notice(&out, "That's no longer in the game data.");
     let broken = ["item:66".to_owned()];
-    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &broken)).await;
+    let out = on_component(&app(), select("v1:rel:item:1:dropped-by:0", &broken), None).await;
     assert_ephemeral_notice(&out, "Couldn't load that right now.");
-    let out = on_component(&app(), button("v1:page:item:66:dropped-by:1")).await;
+    let out = on_component(&app(), button("v1:page:item:66:dropped-by:1"), None).await;
     assert_ephemeral_notice(&out, "Couldn't load that right now.");
-    let out = on_component(&app(), button("v1:share:item:66")).await;
+    let out = on_component(&app(), button("v1:share:item:66"), None).await;
     assert_ephemeral_notice(&out, "Couldn't load that right now.");
 }

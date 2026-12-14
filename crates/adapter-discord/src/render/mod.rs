@@ -2,6 +2,7 @@
 
 mod header;
 
+use crate::coins::CoinEmojis;
 use twilight_model::channel::message::Component;
 use twilight_model::channel::message::component::{
     ActionRow, Button, ButtonStyle, Container, Section, SelectMenu, SelectMenuOption,
@@ -243,12 +244,17 @@ fn select(p: &RelationPage, with_more: bool) -> Option<Component> {
     })]))
 }
 
-fn render(v: &Viewed, mode: Mode, shared_by: Option<String>) -> Vec<Component> {
+fn render(
+    v: &Viewed,
+    mode: Mode,
+    shared_by: Option<String>,
+    coins: Option<&CoinEmojis>,
+) -> Vec<Component> {
     let mut budget = TextBudget::new(TextBudget::MESSAGE);
     let entity = v.view.entity();
     let shared = shared_by.and_then(|s| budget.take(s));
     let foot = budget.take(footer(entity, v.data.as_ref()));
-    let h = header::build(&v.view);
+    let h = header::build(&v.view, coins);
     let head = text(fit_header(&h, &mut budget));
 
     let mut inner = vec![match &h.icon {
@@ -306,14 +312,18 @@ fn render(v: &Viewed, mode: Mode, shared_by: Option<String>) -> Vec<Component> {
 
 /// A view as one container (spec 10 layout).
 #[must_use]
-pub fn render_view(v: &Viewed, mode: Mode) -> Vec<Component> {
-    render(v, mode, None)
+pub fn render_view(v: &Viewed, mode: Mode, coins: Option<&CoinEmojis>) -> Vec<Component> {
+    render(v, mode, None, coins)
 }
 
 /// A view shared publicly by `user`, with `Shared by <@id>` above it.
 #[must_use]
-pub fn render_shared(v: &Viewed, user: Id<UserMarker>) -> Vec<Component> {
-    render(v, Mode::Public, Some(format!("Shared by <@{user}>")))
+pub fn render_shared(
+    v: &Viewed,
+    user: Id<UserMarker>,
+    coins: Option<&CoinEmojis>,
+) -> Vec<Component> {
+    render(v, Mode::Public, Some(format!("Shared by <@{user}>")), coins)
 }
 
 /// One page of a relation, with a select of its entries and page buttons.

@@ -9,6 +9,7 @@ mod render;
 mod run;
 
 pub use budget::{TextBudget, truncate_chars};
+pub use coins::{CoinEmojis, format_money};
 pub use custom_id::{ComponentId, OptionValue};
 pub use plan::{IncomingComponent, IncomingMessage, Outgoing, on_component, on_message};
 pub use render::{Mode, render_list, render_notice, render_shared, render_view};

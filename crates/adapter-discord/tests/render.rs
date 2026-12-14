@@ -6,9 +6,10 @@
 )]
 
 use twilight_model::channel::message::Component;
+use twilight_model::id::Id;
 use wowbot_adapter_discord::{
-    ComponentId, Mode, OptionValue, TextBudget, render_list, render_notice, render_view,
-    truncate_chars,
+    CoinEmojis, ComponentId, Mode, OptionValue, TextBudget, format_money, render_list,
+    render_notice, render_view, truncate_chars,
 };
 use wowbot_app::Viewed;
 use wowbot_domain::{
@@ -610,9 +611,15 @@ fn text_budget_and_truncation() {
 #[test]
 fn snapshots_of_each_view() {
     for (name, v) in fixtures() {
-        insta::assert_json_snapshot!(format!("{name}_public"), render_view(&v, Mode::Public));
+        insta::assert_json_snapshot!(
+            format!("{name}_public"),
+            render_view(&v, Mode::Public, None)
+        );
     }
-    insta::assert_json_snapshot!("item_ephemeral", render_view(&destiny(), Mode::Ephemeral));
+    insta::assert_json_snapshot!(
+        "item_ephemeral",
+        render_view(&destiny(), Mode::Ephemeral, None)
+    );
     insta::assert_json_snapshot!(
         "list_page_1",
         render_list(&thirty_drops_page(1), Some(&version()))
@@ -622,7 +629,7 @@ fn snapshots_of_each_view() {
 
 #[test]
 fn item_view_reads_like_the_tooltip() {
-    let t = text(&render_view(&destiny(), Mode::Public));
+    let t = text(&render_view(&destiny(), Mode::Public, None));
     for want in [
         "### Destiny",
         "Binds when equipped · Two-Hand · Sword",
@@ -640,7 +647,7 @@ fn item_view_reads_like_the_tooltip() {
 
 #[test]
 fn quest_view_shows_bands_and_steps_credit() {
-    let t = text(&render_view(&quest_two(), Mode::Public));
+    let t = text(&render_view(&quest_two(), Mode::Public, None));
     for want in [
         "Level 30 · Requires 20 · Horde · Ashenvale",
         "Difficulty  🟥 20–25  🟧 26–27  🟨 28–32  🟩 33–37  ⬜ 38+",
@@ -653,7 +660,7 @@ fn quest_view_shows_bands_and_steps_credit() {
 
 #[test]
 fn npc_view_lists_spawns() {
-    let t = text(&render_view(&npc_five(), Mode::Public));
+    let t = text(&render_view(&npc_five(), Mode::Public, None));
     assert!(t.contains("<Weapon Merchant>"), "{t}");
     assert!(t.contains("Level 10–12 · Elite"), "{t}");
     assert!(t.contains("Durotar (46.2, 9.3)"), "{t}");
@@ -661,12 +668,12 @@ fn npc_view_lists_spawns() {
     if let EntityView::Npc(n) = &mut many.view {
         n.spawns.total = 12;
     }
-    assert!(text(&render_view(&many, Mode::Public)).contains("12 spawns"));
+    assert!(text(&render_view(&many, Mode::Public, None)).contains("12 spawns"));
 }
 
 #[test]
 fn selects_and_share_button_carry_custom_ids() {
-    let ids = custom_ids(&render_view(&destiny(), Mode::Ephemeral));
+    let ids = custom_ids(&render_view(&destiny(), Mode::Ephemeral, None));
     assert_eq!(
         ids,
         [
@@ -675,8 +682,11 @@ fn selects_and_share_button_carry_custom_ids() {
             "v1:share:item:647"
         ]
     );
-    assert_eq!(custom_ids(&render_view(&destiny(), Mode::Public)).len(), 2);
-    let view = render_view(&destiny(), Mode::Public);
+    assert_eq!(
+        custom_ids(&render_view(&destiny(), Mode::Public, None)).len(),
+        2
+    );
+    let view = render_view(&destiny(), Mode::Public, None);
     let s = &selects(&view)[0];
     assert_eq!(s.placeholder.as_deref(), Some("Dropped by…"));
     let values: Vec<_> = s
@@ -737,12 +747,12 @@ fn with_drops(total: u32, shown: u32) -> Viewed {
 
 #[test]
 fn more_option_appears_only_past_25() {
-    let c = render_view(&with_drops(25, 25), Mode::Public);
+    let c = render_view(&with_drops(25, 25), Mode::Public, None);
     let opts = selects(&c)[0].options.clone().unwrap();
     assert_eq!(opts.len(), 25);
     assert!(opts.iter().all(|o| o.value != "more"));
 
-    let c = render_view(&with_drops(26, 25), Mode::Public);
+    let c = render_view(&with_drops(26, 25), Mode::Public, None);
     let opts = selects(&c)[0].options.clone().unwrap();
     assert_eq!(opts.len(), 25);
     assert_eq!(opts[24].value, "more");
@@ -752,8 +762,12 @@ fn more_option_appears_only_past_25() {
 
 #[test]
 fn item_with_markdown_in_name_renders_escaped() {
-    let json =
-        serde_json::to_string(&render_view(&named("*Bold* <@1> @everyone"), Mode::Public)).unwrap();
+    let json = serde_json::to_string(&render_view(
+        &named("*Bold* <@1> @everyone"),
+        Mode::Public,
+        None,
+    ))
+    .unwrap();
     assert!(json.contains(r"\\*Bold\\*"), "{json}");
     assert!(!json.contains("<@1>") && !json.contains("@everyone") && !json.contains("<@&2>"));
     assert!(json.contains(r"\\_under\\_") && json.contains(r"\\|\\|spoiler\\|\\|"));
@@ -763,7 +777,7 @@ fn item_with_markdown_in_name_renders_escaped() {
 fn huge_quest_stays_within_discord_limits() {
     let v = huge_quest();
     for mode in [Mode::Public, Mode::Ephemeral] {
-        let c = render_view(&v, mode);
+        let c = render_view(&v, mode, None);
         assert!(text_chars(&c) <= 4000, "{}", text_chars(&c));
         assert!(component_count(&c) <= 40);
         assert!(
@@ -786,7 +800,7 @@ fn huge_quest_stays_within_discord_limits() {
 #[test]
 fn bare_entities_render_without_gaps() {
     for v in [bare_item(), bare_quest(), bare_npc(), bare_object()] {
-        let c = render_view(&v, Mode::Public);
+        let c = render_view(&v, Mode::Public, None);
         let json = serde_json::to_string(&c).unwrap();
         let t = text(&c);
         assert!(
@@ -817,14 +831,16 @@ fn removed_entities_say_so() {
     if let EntityView::Item(i) = &mut v.view {
         i.removed = true;
     }
-    assert!(text(&render_view(&v, Mode::Public)).contains("No longer in the current game data."));
-    assert!(!text(&render_view(&destiny(), Mode::Public)).contains("No longer"));
+    assert!(
+        text(&render_view(&v, Mode::Public, None)).contains("No longer in the current game data.")
+    );
+    assert!(!text(&render_view(&destiny(), Mode::Public, None)).contains("No longer"));
 }
 
 #[test]
 fn shared_view_names_the_sharer() {
     use twilight_model::id::Id;
-    let c = wowbot_adapter_discord::render_shared(&destiny(), Id::new(42));
+    let c = wowbot_adapter_discord::render_shared(&destiny(), Id::new(42), None);
     let t = text(&c);
     assert!(t.contains("Shared by <@42>"));
     assert!(!custom_ids(&c).iter().any(|id| id.starts_with("v1:share")));
@@ -837,7 +853,7 @@ fn effect_text_is_escaped_exactly_once() {
         i.item.effects[0].spell_name = "Fire-Touched (Rank 2) *x*".into();
         i.item.effects[0].description = None;
     }
-    let t = text(&render_view(&v, Mode::Public));
+    let t = text(&render_view(&v, Mode::Public, None));
     assert!(t.contains(r"Fire\-Touched \(Rank 2\) \*x\*"), "{t}");
     assert!(!t.contains(r"\\"), "double escaping: {t}");
 }
@@ -845,7 +861,7 @@ fn effect_text_is_escaped_exactly_once() {
 #[test]
 fn effect_shows_the_description_and_falls_back_to_the_name() {
     let mut v = destiny();
-    let t = text(&render_view(&v, Mode::Public));
+    let t = text(&render_view(&v, Mode::Public, None));
     assert!(
         t.contains("Chance on hit: Increases your Strength by 200 for 10 sec."),
         "{t}"
@@ -854,6 +870,69 @@ fn effect_shows_the_description_and_falls_back_to_the_name() {
     if let EntityView::Item(i) = &mut v.view {
         i.item.effects[0].description = None;
     }
-    let t = text(&render_view(&v, Mode::Public));
+    let t = text(&render_view(&v, Mode::Public, None));
     assert!(t.contains("Chance on hit: Destiny"), "{t}");
+}
+
+const COINS: CoinEmojis = CoinEmojis {
+    gold: Id::new(1),
+    silver: Id::new(2),
+    copper: Id::new(3),
+};
+
+#[test]
+fn money_with_coins() {
+    assert_eq!(
+        format_money(Money(304_631), Some(&COINS)),
+        "30<:coin_gold_v1:1> 46<:coin_silver_v1:2> 31<:coin_copper_v1:3>"
+    );
+    assert_eq!(
+        format_money(Money(1500), Some(&COINS)),
+        "15<:coin_silver_v1:2>"
+    );
+    assert_eq!(format_money(Money(7), Some(&COINS)), "7<:coin_copper_v1:3>");
+}
+
+#[test]
+fn money_without_coins_is_the_plain_text() {
+    for m in [Money(304_631), Money(1500), Money(0)] {
+        assert_eq!(format_money(m, None), m.to_string());
+    }
+}
+
+#[test]
+fn item_sell_price_uses_coins() {
+    let t = text(&render_view(&destiny(), Mode::Public, Some(&COINS)));
+    assert!(
+        t.contains("Sells for 30<:coin_gold_v1:1> 46<:coin_silver_v1:2> 31<:coin_copper_v1:3>"),
+        "{t}"
+    );
+}
+
+#[test]
+fn quest_money_reward_uses_coins() {
+    let t = text(&render_view(&quest_two(), Mode::Public, Some(&COINS)));
+    assert!(t.contains("Rewards: 15<:coin_silver_v1:2>"), "{t}");
+}
+
+#[test]
+fn long_quest_rewards_keep_coin_tags_whole() {
+    let mut v = quest_two();
+    let EntityView::Quest(q) = &mut v.view else {
+        panic!("quest fixture")
+    };
+    q.quest.money = Some(Money(123_456_789));
+    q.reputation = (0..30)
+        .map(|i| RepLine {
+            faction: Some(format!("{i:02} The Exceedingly Long Faction Name!!")),
+            amount: Some(250),
+        })
+        .collect();
+    let t = text(&render_view(&v, Mode::Public, Some(&COINS)));
+    assert!(t.contains("12345<:coin_gold_v1:1>"), "{t}");
+    for (i, _) in t.match_indices("<:") {
+        let rest = &t[i..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        assert!(rest[..end].contains('>'), "cut emoji tag: {}", &rest[..end]);
+    }
 }

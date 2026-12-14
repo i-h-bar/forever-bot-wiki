@@ -142,7 +142,7 @@ fn handle<C: Catalog + 'static>(
             let Some(app_id) = app_id else { return };
             let now = Instant::now();
             tokio::spawn(async move {
-                let out = on_message(&app, incoming_message(&m), now).await;
+                let out = on_message(&app, incoming_message(&m), now, None).await;
                 execute(&http, app_id, out).await;
             });
         }
@@ -153,7 +153,7 @@ fn handle<C: Catalog + 'static>(
                 let Some(c) = incoming_component(&i) else {
                     return;
                 };
-                let out = on_component(&app, c).await;
+                let out = on_component(&app, c, None).await;
                 execute(&http, app_id, out).await;
             });
         }
