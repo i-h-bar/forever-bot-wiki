@@ -125,10 +125,11 @@ https://www.wowhead.com/forever/de/item=19019     (locale segment allowed, ignor
 
 - Entity kinds: `item`, `quest`, `npc`, `object`. Anything else is ignored.
 - `www.` optional, `http` or `https`, trailing slug, query string and fragment ignored.
-- Links wrapped in `<...>` (Discord's "suppress preview" syntax) are **ignored**: the poster chose
-  not to preview them.
-- The builder should confirm the exact Forever URL forms against real Wowhead links before
-  finalising the parser, and keep it table-driven so new forms are one line.
+- Links wrapped in `<...>` (Discord's "suppress preview" syntax) are expanded like any other link
+  (decided 2026-12-14).
+- URL form confirmed against real links (2026-12-14): `wowhead.com/forever/quest=214/red-silk-bandanas`,
+  `/forever/item=6622/sword-of-zeal`, `/forever/npc=15742/colossus-of-ashi`; `/forever/zone=440/tanaris`
+  is a non-goal kind and ignored. The parser stays table-driven so new forms are one line.
 
 ### Behaviour
 
@@ -140,9 +141,8 @@ https://www.wowhead.com/forever/de/item=19019     (locale segment allowed, ignor
 - Unknown IDs (valid link, not in our data) are skipped silently.
 - If nothing remains, do nothing.
 - Reply to the message (message reference) with mentions disabled (`allowed_mentions` empty).
-- If the bot has Manage Messages in that channel and a matched trigger says its source makes its
-  own preview (true for Wowhead links), suppress the original message's previews. If not, leave
-  them.
+- The original message is never touched: no preview suppression, edits or deletes. The bot only
+  adds its reply (decided 2026-12-14).
 - Per-channel cooldown against repeated identical links (*builder's call*, e.g. same entity in the
   same channel within 30 s is not re-expanded).
 
@@ -184,7 +184,7 @@ depend on adapters. Adapters never depend on each other.
   trait LookupExtractor: Send + Sync {
       /// Lookups found in `text`, each with its byte offset so results from
       /// several extractors can be merged in order of appearance.
-      fn extract(&self, text: &str) -> Vec<Found>;  // Found { offset, lookup, source_previews: bool }
+      fn extract(&self, text: &str) -> Vec<Found>;  // Found { offset, lookup }
   }
   ```
 
@@ -212,7 +212,7 @@ trait Catalog {
 
 Use cases (called by `adapter-discord`):
 
-- `ExpandMessage`: text in, an `Expansion { views, suppress_previews }` out. It holds the list of
+- `ExpandMessage`: text in, an `Expansion { views }` out. It holds the list of
   `LookupExtractor`s it was built with (the bin decides which, via config), strips code, runs every
   extractor, merges by offset, dedupes, caps at 3, resolves each lookup, and drops misses. The
   Discord adapter only passes text in and renders what comes out; it knows nothing about Wowhead
@@ -493,8 +493,7 @@ changes its `staging` twin in the same migration.
 
 - twilight gateway, intents: `GUILDS`, `GUILD_MESSAGES`, `MESSAGE_CONTENT` (privileged; a toggle
   under 100 servers).
-- Bot permissions in its invite: View Channels, Send Messages, Embed Links, Read Message History;
-  Manage Messages optional (for suppressing the original preview).
+- Bot permissions in its invite: View Channels, Send Messages, Embed Links, Read Message History.
 - Interactions (select menus, buttons) arrive over the gateway; no public HTTP endpoint.
 - Respond to every interaction within 3 seconds; if a lookup could be slower, defer first
   (*builder's call*).
@@ -558,15 +557,19 @@ Colour for a character at level `p` and quest level `q`, with `d = q - p`, check
 |---|---|
 | Red | `d >= 5` |
 | Orange | `d >= 3` |
-| Yellow | `d >= YELLOW_FLOOR` |
-| Gray | `q <= gray_level(p)` |
+| Yellow | `d >= -2` |
+| Gray | `p >= gray_from(q)` |
 | Green | otherwise |
 
-`gray_level(p)`: `0` for `p <= 5`; `p - floor(p/10) - 5` for `p < 40`; `p - floor(p/5) - 1` from
-40 (the classic rule, as Polestar uses it). `YELLOW_FLOOR` is `-2` in the original 1.x quest log
-and `-4` in Polestar's fallback, which follows the modern client. **The builder confirms both
-rules in the Forever client** (a few quests checked at known levels) before fixing the constants,
-and records those cases as tests. Bands are clipped to levels 1–60 and start at the quest's
+`gray_from(q)`, the first character level at which the quest is gray: `q + 5` for `q <= 4`,
+`+6` to 13, `+7` to 22, `+8` to 31, `+9` to 40, `+10` to 49, `+11` to 58, `+12` above.
+
+Decided 2026-12-14 after research: these are **the bands Wowhead shows** (Questie's Forever build
+uses the same rule and table, noted as "values observed on wowhead"), so the bot matches the page
+it replaces. The game itself differs in two ways the bot can't reproduce: the Forever client's
+generic colour code uses yellow down to `d >= -4` with a server-provided gray range, and its quest
+log prefers a per-quest difficulty the server sends
+(`C_PlayerInfo.GetContentDifficultyQuestForPlayer`). Bands are clipped to levels 1–60 and start at the quest's
 `min_level` (below it the quest can't be picked up; that is shown as "Requires N").
 
 A per-character answer ("what colour is this for me at 23?") is a later addition: the same
@@ -689,8 +692,7 @@ Multi-stage Dockerfile with cargo-chef, `x86_64-unknown-linux-musl` target, fina
   (`testcontainers` or a local instance), including upserts (unchanged rows untouched, changed
   rows updated, entities soft-deleted and restored, child rows deleted), rollback when the apply
   fails midway, and the bot role's read-only rights.
-- `domain`: `difficulty_bands` and `gray_level` tested at every boundary, plus the in-game check
-  cases recorded by the builder.
+- `domain`: `difficulty_bands` and `gray_from` tested at every boundary.
 - `adapter-discord`: snapshot tests (`insta`) of the rendered component JSON for one item, quest,
   NPC and object, plus custom_id round-trips.
 - CI gate: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
