@@ -1,6 +1,9 @@
 //! Display text shared by every renderer: tooltip lines, names, escaping.
 
-use crate::{Bonding, EffectTrigger, Hundredths, IconName, NpcRank, Quality, Side, StatKey};
+use crate::{
+    Bonding, ChanceTenths, EffectTrigger, EntityKind, EntryRole, Hundredths, IconName, NpcRank,
+    Quality, RelationEntry, Side, StatKey,
+};
 
 /// A hundredths value as a short decimal: `1000 → "10"`, `125 → "1.25"`.
 #[must_use]
@@ -307,6 +310,63 @@ pub fn levels(min: Option<u16>, max: Option<u16>) -> Option<String> {
         (Some(a), _) | (None, Some(a)) => Some(a.to_string()),
         (None, None) => None,
     }
+}
+
+/// A drop chance: `6.6%`, `25%`, and `<0.1%` for zero.
+#[must_use]
+pub fn chance_text(c: ChanceTenths) -> String {
+    match (c.0 / 10, c.0 % 10) {
+        (0, 0) => "<0.1%".to_owned(),
+        (whole, 0) => format!("{whole}%"),
+        (whole, tenth) => format!("{whole}.{tenth}%"),
+    }
+}
+
+const fn role_text(r: EntryRole) -> &'static str {
+    match r {
+        EntryRole::Starts => "Starts",
+        EntryRole::Ends => "Ends",
+        EntryRole::StartsAndEnds => "Starts and ends",
+        EntryRole::Choice => "Choice",
+        EntryRole::Breadcrumb => "Breadcrumb",
+    }
+}
+
+/// The facts about a related entity, joined with ` · `
+/// (`Level 10–12 · Durotar · 6.6%`). Raw text: callers escape it for Markdown.
+#[must_use]
+pub fn entry_detail(e: &RelationEntry) -> String {
+    let parts = [
+        levels(e.level_min, e.level_max).map(|l| format!("Level {l}")),
+        e.zone.clone(),
+        e.count.filter(|&c| c != 1).map(|c| format!("×{c}")),
+        e.role.map(|r| role_text(r).to_owned()),
+        e.chance.map(chance_text),
+    ];
+    parts
+        .into_iter()
+        .flatten()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+const fn kind_label(k: EntityKind) -> &'static str {
+    match k {
+        EntityKind::Item => "Item",
+        EntityKind::Quest => "Quest",
+        EntityKind::Npc => "Npc",
+        EntityKind::Object => "Object",
+    }
+}
+
+/// The entry's name, or `<Kind> #<id>` without one. Raw text.
+#[must_use]
+pub fn entry_label(e: &RelationEntry) -> String {
+    e.name
+        .clone()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| format!("{} #{}", kind_label(e.entity.kind()), e.entity.id()))
 }
 
 #[cfg(test)]

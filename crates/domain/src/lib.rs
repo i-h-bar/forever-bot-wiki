@@ -22,6 +22,7 @@ pub mod object;
 pub mod quest;
 pub mod source;
 pub mod text;
+pub mod view;
 pub mod world;
 pub mod wowhead;
 
@@ -34,5 +35,6 @@ pub use npc::*;
 pub use object::*;
 pub use quest::*;
 pub use source::*;
+pub use view::*;
 pub use world::*;
 pub use wowhead::*;
