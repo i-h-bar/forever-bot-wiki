@@ -35,8 +35,10 @@ deploy. No `kubectl` by hand for routine releases.
 - **Untrusted code on the VM:** anything from a pull request, especially from a fork, runs on
   the VM. Only pushes to `main` may reach the self-hosted runner, and the runner only deploys
   Kubernetes manifests.
-- **Secrets in the wrong place:** a Discord token, webhook URL or database password in git, in
-  GitHub secrets, in an image or in a log.
+- **Secrets in the wrong place:** a Discord token, webhook URL or database password in git, in an
+  image, in a log or on a command line. The bot's secrets live in GitHub's `production`
+  environment secrets, which is the user's choice and the pattern of their other bots. Database
+  passwords never leave the cluster.
 - **An all-powerful runner:** the runner holds cluster-admin credentials or can touch anything
   outside the `wowbot` namespace.
 - **Exposure:** anything in the cluster reachable from outside the LAN.
@@ -51,8 +53,8 @@ deploy. No `kubectl` by hand for routine releases.
 - **Migrations:** they run only in the ingest (`catalog.migrate()` before every run). The bot's
   role is read-only. `0004_grants` grants the bot role SELECT **only if `wowbot_bot` already
   exists**, so both roles must exist before the first ingest runs.
-- **One Discord session per token:** two processes using the same token both answer every
-  link. See Open questions.
+- **Separate production bot:** production runs as its own Discord application, not the test bot
+  in the local `.env`. Running locally and in production at the same time is fine.
 
 ## Approaches considered
 
@@ -116,15 +118,25 @@ Concurrency group `deploy` with no cancelling, so deploys run one at a time in o
    which is restricted to the `main` branch. It needs `build` and has
    `permissions: contents: read` only. Steps:
    1. Check out the same commit.
-   2. Migrate first. Set the ingest image to the new digest and keep the bot image at the digest
+   2. Sync secrets: write the `production` environment secrets into Kubernetes Secrets in
+      `wowbot` with `kubectl apply` of a generated manifest.
+      - `DISCORD_TOKEN` (required) goes into Secret `wowbot-discord`.
+      - `ALERT_WEBHOOK_URL`, if set, goes into `wowbot-alerts`. If it is unset, that Secret is
+        deleted and failures are only logged.
+      - Values pass through environment variables and a mode-0600 file in `$RUNNER_TEMP` that is
+        removed afterwards. They never appear as command-line arguments, which other users on the
+        VM could read from the process list, or in output.
+      - The bot pod restarts if the token changed: the Secret's hash is a pod-template
+        annotation.
+   3. Migrate first. Set the ingest image to the new digest and keep the bot image at the digest
       currently running, read from the cluster (or the new one on first deploy). Then
       `kubectl apply -k deploy/overlays/home`.
-   3. `kubectl create job --from=cronjob/wowbot-ingest deploy-<short-sha>` and wait for it to
+   4. `kubectl create job --from=cronjob/wowbot-ingest deploy-<short-sha>` and wait for it to
       complete, with a timeout. When the data is unchanged this only runs migrations and exits in
       seconds. On a fresh database it is the first full ingest, which takes minutes.
-   4. Set the bot image to the new digest, apply again and `kubectl rollout status
+   5. Set the bot image to the new digest, apply again and `kubectl rollout status
       deployment/wowbot`, with a timeout.
-   5. On failure, print the failing pod's logs. Logs never contain secrets (spec).
+   6. On failure, print the failing pod's logs. Logs never contain secrets (spec).
 
    The digests are set with `kustomize edit set image` in the runner's checkout. Nothing is
    committed back to git.
@@ -132,7 +144,8 @@ Concurrency group `deploy` with no cancelling, so deploys run one at a time in o
 ### Repo settings (runbook, done once by the user)
 
 - Actions: **"Require approval for all external contributors"** for fork pull requests.
-- Environment `production`: deployment branches limited to `main`.
+- Environment `production`: deployment branches limited to `main`. Holds the secrets
+  `DISCORD_TOKEN` (the production bot's token) and, optionally, `ALERT_WEBHOOK_URL`.
 - Branch protection on `main`: require the CI check and a pull request.
 - Runner: registered to this repo only, with the label `wowbot-deploy`.
 
@@ -142,8 +155,9 @@ Concurrency group `deploy` with no cancelling, so deploys run one at a time in o
   `install.sh` (or a runbook step, because registration needs a one-time token from GitHub).
 - Its kubeconfig belongs to the ServiceAccount `deployer` in namespace `wowbot`, with a long-lived
   token Secret. Its Role allows get/list/watch/create/update/patch/delete on exactly the kinds the
-  app manifests contain, plus pods/log read and jobs create. It has no access to Secrets beyond
-  what `kubectl apply` of the app manifests needs, which is none. It has no ClusterRole.
+  app manifests contain, plus pods/log read and jobs create. For Secrets it may only create, and
+  only get/update/patch/delete `wowbot-discord` and `wowbot-alerts` by name. It cannot read the
+  database Secrets. It has no ClusterRole.
 - It is not in the `docker` or `sudo` group. The VM's own admin kubeconfig
   (`/etc/rancher/k3s/k3s.yaml`) is readable only by root.
 - It needs `kubectl` and `kustomize` (`kubectl apply -k` is enough).
@@ -164,12 +178,8 @@ The steps follow spec section 11, run in order and safe to re-run:
    printed) unless they already exist.
 6. Wait for the `Cluster` to be ready **and both roles to exist** before any ingest can run.
 
-Done by hand afterwards (runbook):
-
-- Create Secret `wowbot-discord` (`DISCORD_TOKEN`), and Secret `wowbot-alerts`
-  (`ALERT_WEBHOOK_URL`) if alerts are wanted.
-- Register the runner.
-- Claude can do these over SSH by piping values from the local `.env` without printing them.
+Done by hand afterwards (runbook): register the runner, which needs a one-time token from
+GitHub. The bot's secrets arrive with the first deploy.
 
 The pods get `DATABASE_URL` from env vars built from the CNPG-generated Secret: the ingest
 connects as `wowbot_ingest`, the bot as `wowbot_bot`. Everything else comes from the ConfigMap.
@@ -204,12 +214,14 @@ or any dispatched event. Test-first, in `adapter-discord::run`.
 - The cargo-deny licence allow-list (GPL-3.0-compatible), fixing whatever it reports.
 - Runbook wording, and README sections for "Deploying" and "Bootstrapping the VM".
 
-## Open questions (for the user)
+## Decisions from the user
 
-1. **Production bot identity:** should production use the same Discord application
-   ("Forever Wiki Dev") with the token already in `.env`, or a separate application? With the
-   same token, running the bot locally while production runs gives double replies.
-2. **Ingest failure alerts:** do you want them posted to a Discord channel? If so, you'll
-   create a webhook and its URL goes into Secret `wowbot-alerts`.
-3. **The VM:** its hostname or IP and the SSH user, once it exists. Is the default size
-   (2 vCPU, 4 GB, 40 GB) fine?
+- **Bot identity:** production is a separate Discord application. The `.env` token is for local
+  testing only.
+- **Secrets:** they live in GitHub's `production` environment secrets, and the deploy job writes
+  them into Kubernetes Secrets. This matches the user's other bot projects. Database passwords
+  stay generated in the cluster *(Claude's call: the bot doesn't need them from outside)*.
+- **Ingest failure alerts:** optional. They are posted only when `ALERT_WEBHOOK_URL` is set
+  *(Claude's call, pending the user)*.
+- **The VM:** assumed to be the default size (2 vCPU, 4 GB, 40 GB) until the user says
+  otherwise. Its address and SSH user come when it exists.
