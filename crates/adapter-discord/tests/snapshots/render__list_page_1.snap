@@ -78,7 +78,7 @@ expression: "render_list(&thirty_drops_page(1), Some(&version()))"
       },
       {
         "type": 10,
-        "content": "-# [Wowhead](<https://www.wowhead.com/forever/item=647>) · Data: forever-db 2026.12.1 · client 1.60.1.71346"
+        "content": "-# [Wowhead](<https://www.wowhead.com/forever/item=647>) · Data: forever-db 2026.12.1 + pfQuest · client 1.60.1.71346"
       }
     ]
   }

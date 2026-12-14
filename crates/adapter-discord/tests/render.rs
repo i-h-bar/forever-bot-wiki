@@ -632,7 +632,7 @@ fn item_view_reads_like_the_tooltip() {
         "Known sources",
         "**Dropped by**",
         "Five — Level 10–12 · Durotar · 6.6%",
-        "-# [Wowhead](<https://www.wowhead.com/forever/item=647>) · Data: forever-db 2026.12.1 · client 1.60.1.71346",
+        "-# [Wowhead](<https://www.wowhead.com/forever/item=647>) · Data: forever-db 2026.12.1 + pfQuest · client 1.60.1.71346",
     ] {
         assert!(t.contains(want), "missing {want:?} in\n{t}");
     }

@@ -104,7 +104,7 @@ fn footer(entity: EntityRef, data: Option<&DataVersion>) -> String {
         || link.clone(),
         |d| {
             format!(
-                "{link} · Data: forever-db {} · client {}",
+                "{link} · Data: forever-db {} + pfQuest · client {}",
                 esc(&d.forever_db, 40),
                 esc(&d.client_build, 40)
             )

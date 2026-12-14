@@ -539,7 +539,7 @@ changes its `staging` twin in the same migration.
 The accent colour is the item's quality colour (Poor `#9d9d9d`, Common `#ffffff`, Uncommon
 `#1eff00`, Rare `#0070dd`, Epic `#a335ee`, Legendary `#ff8000`); quests, NPCs and objects use one
 fixed colour each. Every view ends with a small footer: a link to the Wowhead page and
-`Data: forever-db <version> · client <build>`.
+`Data: forever-db <version> + pfQuest · client <build>` (pfQuest supplies fallback drops, 7.6).
 
 Item, as a text sketch:
 
@@ -555,7 +555,7 @@ Item, as a text sketch:
 ┃ Quest reward: Thunderaan the Windseeker
 ┃ ──────────
 ┃ [ Rewarded by… ▾ ]
-┃ wowhead · Data: forever-db 2026.12.1 · client 1.60.1.71346
+┃ wowhead · Data: forever-db 2026.12.1 + pfQuest · client 1.60.1.71346
 ```
 
 - **Item:** as sketched. Sources section lists the top 5 NPC drops by chance (name, level, zone,
