@@ -828,3 +828,14 @@ fn shared_view_names_the_sharer() {
     assert!(t.contains("Shared by <@42>"));
     assert!(!custom_ids(&c).iter().any(|id| id.starts_with("v1:share")));
 }
+
+#[test]
+fn effect_text_is_escaped_exactly_once() {
+    let mut v = destiny();
+    if let EntityView::Item(i) = &mut v.view {
+        i.item.effects[0].spell_name = "Fire-Touched (Rank 2) *x*".into();
+    }
+    let t = text(&render_view(&v, Mode::Public));
+    assert!(t.contains(r"Fire\-Touched \(Rank 2\) \*x\*"), "{t}");
+    assert!(!t.contains(r"\\"), "double escaping: {t}");
+}

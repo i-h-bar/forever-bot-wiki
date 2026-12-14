@@ -108,7 +108,7 @@ fn item_lines(v: &ItemView) -> Vec<String> {
     out.extend(
         i.effects
             .iter()
-            .map(|e| effect_line(e.trigger, &esc(&e.spell_name, 200))),
+            .map(|e| effect_line(e.trigger, &truncate_chars(&e.spell_name, 200))),
     );
     if i.stats.as_ref().is_some_and(|s| s.unique) {
         out.push("Unique".to_owned());
