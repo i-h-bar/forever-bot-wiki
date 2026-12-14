@@ -1,0 +1,8 @@
+# Cluster-admin pieces, applied by install.sh (never by the deploy runner):
+# the namespace, the runner's namespace-scoped permissions and the database.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - deployer-rbac.yaml
+  - postgres.yaml

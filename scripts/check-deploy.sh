@@ -64,7 +64,7 @@ if grep -qE '^kind: (Secret|Namespace)$' <<<"$overlay"; then
 fi
 
 mapfile -t scripts < <(find deploy scripts -name '*.sh' -type f | sort)
-docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable "${scripts[@]}"
+docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -x "${scripts[@]}"
 for t in scripts/test-*.sh; do
     if [ -e "$t" ]; then "$t"; fi
 done

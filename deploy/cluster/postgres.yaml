@@ -1,0 +1,35 @@
+# One Postgres instance managed by CloudNativePG. Data lives on the VM disk
+# (local-path), so Proxmox VM backups cover it. Role passwords come from the
+# Secrets install.sh generates once (wowbot-db-ingest, wowbot-db-bot).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: wowbot-db
+  namespace: wowbot
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-202612140810-minimal-trixie
+  enableSuperuserAccess: false
+  storage:
+    size: 10Gi
+    storageClass: local-path
+  bootstrap:
+    initdb:
+      database: wowbot
+      owner: wowbot_ingest
+      secret:
+        name: wowbot-db-ingest
+  managed:
+    roles:
+      - name: wowbot_bot
+        ensure: present
+        login: true
+        passwordSecret:
+          name: wowbot-db-bot
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
