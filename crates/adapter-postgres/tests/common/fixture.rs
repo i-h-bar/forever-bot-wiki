@@ -69,6 +69,7 @@ pub fn catalog() -> CatalogData {
             trigger: EffectTrigger::ChanceOnHit,
             spell: SpellId::new(17_152),
             spell_name: "Destiny".into(),
+            description: Some("Increases Strength by 200 for 12 sec.".into()),
         }],
         ..Item::bare(ItemId::new(647))
     };

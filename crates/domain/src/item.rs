@@ -207,6 +207,9 @@ pub struct ItemEffectLine {
     pub spell: SpellId,
     /// The spell's name.
     pub spell_name: String,
+    /// The spell's tooltip text, filled in (`Increases Strength by 200 for 12 sec.`);
+    /// `None` when the client has none or it uses tokens the ingest cannot fill.
+    pub description: Option<String>,
 }
 
 /// An icon file name such as `inv_stone_06` (lowercase, no extension).

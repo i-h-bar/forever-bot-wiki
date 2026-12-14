@@ -404,6 +404,7 @@ mod tests {
                 item_classes: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
                 icon_files: vec![],
                 zones: vec![],
                 maps: vec![],
@@ -417,6 +418,7 @@ mod tests {
                 items: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
             })
         }
     }

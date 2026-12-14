@@ -7,4 +7,5 @@ pub mod error;
 pub mod ports;
 pub mod records;
 pub mod run;
+pub mod spell_text;
 pub mod validate;

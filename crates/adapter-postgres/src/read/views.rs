@@ -119,8 +119,8 @@ async fn item_stats(pool: &PgPool, key: i32, r: &ItemRow) -> Result<ItemStats, C
 }
 
 async fn item_effects(pool: &PgPool, key: i32) -> Result<Vec<ItemEffectLine>, CatalogError> {
-    let rows: Vec<(i16, String, i32, String)> = sqlx::query_as(
-        "SELECT n, trigger, spell_id, spell_name FROM catalog.item_effect_line
+    let rows: Vec<(i16, String, i32, String, Option<String>)> = sqlx::query_as(
+        "SELECT n, trigger, spell_id, spell_name, description FROM catalog.item_effect_line
          WHERE item_id = $1 ORDER BY n",
     )
     .bind(key)
@@ -129,12 +129,13 @@ async fn item_effects(pool: &PgPool, key: i32) -> Result<Vec<ItemEffectLine>, Ca
     .map_err(cat_err)?;
     Ok(rows
         .into_iter()
-        .filter_map(|(n, trigger, spell, spell_name)| {
+        .filter_map(|(n, trigger, spell, spell_name, description)| {
             Some(ItemEffectLine {
                 n: u8::try_from(n).ok()?,
                 trigger: effect_trigger(&trigger)?,
                 spell: SpellId::new(u32::try_from(spell).ok()?),
                 spell_name,
+                description,
             })
         })
         .collect())

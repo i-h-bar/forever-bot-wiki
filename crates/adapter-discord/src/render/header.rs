@@ -105,11 +105,10 @@ fn item_lines(v: &ItemView) -> Vec<String> {
         out.extend(join(base.into_iter().map(Some)));
         out.extend(other);
     }
-    out.extend(
-        i.effects
-            .iter()
-            .map(|e| effect_line(e.trigger, &truncate_chars(&e.spell_name, 200))),
-    );
+    out.extend(i.effects.iter().map(|e| {
+        let text = e.description.as_deref().unwrap_or(&e.spell_name);
+        effect_line(e.trigger, &truncate_chars(text, 300))
+    }));
     if i.stats.as_ref().is_some_and(|s| s.unique) {
         out.push("Unique".to_owned());
     }

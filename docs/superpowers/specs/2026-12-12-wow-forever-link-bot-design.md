@@ -40,7 +40,7 @@ no panics in our code, deployed on a locked-down k3s cluster.
 - Links for any flavour other than Forever (Classic Era, retail, TBC, ...). They are **ignored
   silently**.
 - Spells, achievements, factions, zones as link targets.
-- Full Wowhead-style spell description text on "Equip:" and "Use:" lines (see 7.4).
+- Spell description tokens beyond the subset in 7.4 (conditionals, radii, stacks, proc chance).
 - Fuzzy name search (`[[dirge]]`) and slash commands (`/wow thunderfury`). Not built in v1, but the
   seams for them are (6.4), and the bolt-on is sketched there so the v1 shape is checked against it.
 - Resistances on items (Polestar's item database does not carry them; client tables lack them for
@@ -352,8 +352,10 @@ stats, so **Polestar's item database is the source of item stats** (decided with
   honest User-Agent naming the project, retry with backoff. CSV fields can contain commas, quotes
   and newlines (flavour text); use a real CSV parser.
 - Forever tables: `ItemSparse`, `Item`, `ItemEffect`, `ItemXItemEffect`, `SpellName`,
-  `ManifestInterfaceData`, `UiMap`, `Map`, `AreaTable`, `Faction`.
-  Era tables: `ItemSparse`, `ItemEffect`, `SpellName`.
+  `ManifestInterfaceData`, `UiMap`, `Map`, `AreaTable`, `Faction`, `Spell`, `SpellEffect`,
+  `SpellMisc`, `SpellDuration`.
+  Era tables: `ItemSparse`, `ItemEffect`, `SpellName`, `Spell`, `SpellEffect`, `SpellMisc`,
+  `SpellDuration`.
 - Per item, field by field:
 
   | Field | Source, in order |
@@ -373,8 +375,22 @@ Equip bonuses come from Polestar's folded stats and render as Wowhead-style line
 (`+10 Strength`), armour, weapon damage line, and `Equip:` lines for the rest ("Equip: Improves
 your chance to get a critical strike by 1%.", "Equip: Increases damage and healing done by magical
 spells and effects by up to 18.", "Equip: Restores 3 mana per 5 sec.", ...; the builder writes one
-template per stat key). Use and Chance-on-hit effects render as `Use: <spell name>` and
-`Chance on hit: <spell name>`. Full spell description templates are a later improvement.
+template per stat key). Use and Chance-on-hit effects render as `Use: <description>` and
+`Chance on hit: <description>`, falling back to the spell name.
+
+The description is the spell's `Spell.Description_lang` template, filled in at ingest from the
+same client (Forever or Era) as the effect and stored in `item_effect_line.description`:
+
+- `$s`/`$m`/`$M` effect amount (`SpellEffect.EffectBasePointsF`, spread by `Variance` into
+  "273 to 333"; Era: `EffectBasePoints + 1d EffectDieSides`), `$o` total over time, `$t` tick
+  period, `$x` chain targets, `$d` duration (`SpellMisc.DurationIndex` → `SpellDuration`, shown as
+  `10 sec`, `5 min`, `1 hour`), each optionally from another spell (`$12345s1`);
+- `${...}` arithmetic (`.N` for decimals), `$/N;` and `$*N;`, `$l`/`$g` word choices,
+  `$@spelldesc` and `$@spellname`, and `|c`/`|r`/`|n` codes. Difficulty 0 rows only.
+
+Any other token gives no description, so a template is never shown half-filled. On the
+2026-12-14 data this fills about 85% of the item-effect lines whose spell has a description; most of the
+rest are food and drink, whose `$o` needs a tick period the client tables do not carry.
 
 ### 7.5 Icon names
 

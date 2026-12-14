@@ -1,6 +1,6 @@
 //! Client table rows as wago.tools exports them, read by column name.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -9,7 +9,9 @@ use wowbot_domain::{
     NamedMap, Quality, QuestId, SpellId, UiMapId,
 };
 use wowbot_ingest_core::error::SourceError;
-use wowbot_ingest_core::records::{ClientItemClass, ClientItemEffect, ClientItemRow};
+use wowbot_ingest_core::records::{
+    ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, ClientSpellEffect,
+};
 
 /// Parses a CSV by header names into `T`; any problem names the table.
 fn rows<T: DeserializeOwned>(table: &str, bytes: &[u8]) -> Result<Vec<T>, SourceError> {
@@ -191,6 +193,145 @@ pub fn spell_names(bytes: &[u8]) -> Result<Vec<(SpellId, String)>, SourceError> 
         .collect())
 }
 
+#[derive(Deserialize)]
+struct SpellRow {
+    #[serde(rename = "ID")]
+    id: u32,
+    #[serde(rename = "Description_lang")]
+    description: String,
+}
+
+#[derive(Deserialize)]
+struct SpellEffectRow {
+    #[serde(rename = "SpellID")]
+    spell: u32,
+    #[serde(rename = "DifficultyID")]
+    difficulty: u32,
+    #[serde(rename = "EffectIndex")]
+    index: u8,
+    #[serde(rename = "EffectBasePointsF")]
+    base_points: f64,
+    /// Forever only: the amount spreads this fraction around the base (0.2 = ±10%).
+    #[serde(rename = "Variance", default)]
+    variance: f64,
+    /// Era only: integer base points, one below the value when `EffectDieSides` is 1.
+    #[serde(rename = "EffectBasePoints", default)]
+    base_int: Option<i32>,
+    /// Era only.
+    #[serde(rename = "EffectDieSides", default)]
+    die_sides: Option<i32>,
+    #[serde(rename = "EffectAuraPeriod")]
+    period_ms: u32,
+    #[serde(rename = "EffectChainTargets")]
+    chain_targets: u32,
+}
+
+#[derive(Deserialize)]
+struct SpellMiscRow {
+    #[serde(rename = "SpellID")]
+    spell: u32,
+    #[serde(rename = "DifficultyID")]
+    difficulty: u32,
+    #[serde(rename = "DurationIndex")]
+    duration: u32,
+}
+
+#[derive(Deserialize)]
+struct SpellDurationRow {
+    #[serde(rename = "ID")]
+    id: u32,
+    #[serde(rename = "Duration")]
+    duration_ms: i64,
+}
+
+/// Base points in hundredths; `None` when out of `i32` range or not finite.
+fn hundredths(points: f64) -> Option<i32> {
+    let h = (points * 100.0).round();
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "range and finiteness are checked first"
+    )]
+    (h.is_finite() && h.abs() <= f64::from(i32::MAX)).then_some(h as i32)
+}
+
+fn entry(by_id: &mut BTreeMap<u32, ClientSpell>, id: u32) -> &mut ClientSpell {
+    by_id.entry(id).or_insert_with(|| ClientSpell {
+        id: SpellId::new(id),
+        description: String::new(),
+        duration_ms: None,
+        effects: vec![],
+    })
+}
+
+/// The effect's amount as (min, max) hundredths. Forever fills `EffectBasePointsF`,
+/// spread by `Variance` into a whole-point range; Era leaves it 0 and rolls
+/// `EffectBasePoints + 1d(EffectDieSides)`.
+fn amount(r: &SpellEffectRow) -> Option<(i32, i32)> {
+    if let (Some(base), true) = (r.base_int, r.base_points == 0.0) {
+        let dice = r.die_sides.unwrap_or(0).max(0);
+        let lo = base.checked_add(dice.min(1))?.checked_mul(100)?;
+        let hi = base.checked_add(dice)?.checked_mul(100)?;
+        return Some((lo, hi));
+    }
+    if r.variance > 0.0 && r.variance.is_finite() {
+        let half = r.variance / 2.0;
+        let lo = hundredths((r.base_points * (1.0 - half)).round())?;
+        let hi = hundredths((r.base_points * (1.0 + half)).round())?;
+        return Some((lo.min(hi), lo.max(hi)));
+    }
+    let h = hundredths(r.base_points)?;
+    Some((h, h))
+}
+
+/// The CSVs of `Spell`, `SpellEffect`, `SpellMisc` and `SpellDuration`.
+pub struct SpellTables<'a> {
+    /// `Spell`.
+    pub spell: &'a [u8],
+    /// `SpellEffect`.
+    pub effect: &'a [u8],
+    /// `SpellMisc`.
+    pub misc: &'a [u8],
+    /// `SpellDuration`.
+    pub duration: &'a [u8],
+}
+
+/// Spell descriptions joined with their effects and durations, by spell id.
+/// Only difficulty 0 counts; a negative (unlimited) or zero duration is `None`.
+pub fn spells(t: &SpellTables<'_>) -> Result<Vec<ClientSpell>, SourceError> {
+    let durations: HashMap<u32, u32> = rows::<SpellDurationRow>("SpellDuration", t.duration)?
+        .into_iter()
+        .filter_map(|r| Some((r.id, u32::try_from(r.duration_ms).ok().and_then(nonzero)?)))
+        .collect();
+    let mut by_id: BTreeMap<u32, ClientSpell> = BTreeMap::new();
+    for r in rows::<SpellRow>("Spell", t.spell)? {
+        entry(&mut by_id, r.id).description = r.description;
+    }
+    for r in rows::<SpellMiscRow>("SpellMisc", t.misc)? {
+        if r.difficulty == 0 {
+            entry(&mut by_id, r.spell).duration_ms = durations.get(&r.duration).copied();
+        }
+    }
+    for r in rows::<SpellEffectRow>("SpellEffect", t.effect)? {
+        if r.difficulty != 0 {
+            continue;
+        }
+        if let Some((min_hundredths, max_hundredths)) = amount(&r) {
+            entry(&mut by_id, r.spell).effects.push(ClientSpellEffect {
+                index: r.index,
+                min_hundredths,
+                max_hundredths,
+                period_ms: r.period_ms,
+                chain_targets: r.chain_targets,
+            });
+        }
+    }
+    let mut spells: Vec<ClientSpell> = by_id.into_values().collect();
+    for s in &mut spells {
+        s.effects.sort_by_key(|e| e.index);
+    }
+    Ok(spells)
+}
+
 /// `UiMap`.
 pub fn ui_maps(bytes: &[u8]) -> Result<Vec<(UiMapId, String)>, SourceError> {
     Ok(names("UiMap", bytes)?
@@ -269,4 +410,54 @@ pub fn icon_files(bytes: &[u8]) -> Result<Vec<(IconFileId, String)>, SourceError
         .filter(|r| r.path.eq_ignore_ascii_case("Interface\\ICONS\\"))
         .map(|r| (IconFileId::new(r.id), r.file))
         .collect())
+}
+
+#[cfg(test)]
+mod spell_tests {
+    use super::*;
+
+    fn row(base_points: f64, base_int: Option<i32>, die_sides: Option<i32>) -> SpellEffectRow {
+        SpellEffectRow {
+            spell: 1,
+            difficulty: 0,
+            index: 0,
+            base_points,
+            variance: 0.0,
+            base_int,
+            die_sides,
+            period_ms: 0,
+            chain_targets: 0,
+        }
+    }
+
+    #[test]
+    fn amounts_from_forever_and_era_columns() {
+        assert_eq!(amount(&row(2.5, None, None)), Some((250, 250)));
+        assert_eq!(
+            amount(&row(0.0, Some(199), Some(1))),
+            Some((20_000, 20_000))
+        );
+        assert_eq!(amount(&row(0.0, Some(5), Some(0))), Some((500, 500)));
+        assert_eq!(
+            amount(&row(0.0, Some(4), Some(6))),
+            Some((500, 1_000)),
+            "era dice"
+        );
+        assert_eq!(amount(&row(f64::NAN, None, None)), None);
+    }
+
+    #[test]
+    fn forever_variance_is_a_whole_point_range() {
+        // Sulfuras's Fireball and Lightning Bolt (Rank 1), as Wowhead shows them.
+        let fireball = SpellEffectRow {
+            variance: 0.200_000_002_98,
+            ..row(303.0, None, None)
+        };
+        assert_eq!(amount(&fireball), Some((27_300, 33_300)));
+        let bolt = SpellEffectRow {
+            variance: 0.142_857_149_24,
+            ..row(16.0, None, None)
+        };
+        assert_eq!(amount(&bolt), Some((1_500, 1_700)));
+    }
 }

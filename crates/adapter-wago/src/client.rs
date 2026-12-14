@@ -9,7 +9,7 @@ use url::Url;
 use wowbot_domain::ClientBuild;
 use wowbot_ingest_core::error::SourceError;
 use wowbot_ingest_core::ports::{ClientTablesSource, Product};
-use wowbot_ingest_core::records::{EraClientTables, ForeverClientTables};
+use wowbot_ingest_core::records::{ClientSpell, EraClientTables, ForeverClientTables};
 
 use crate::WagoConfig;
 use crate::tables;
@@ -129,6 +129,17 @@ impl Wago {
     }
 }
 
+impl Wago {
+    async fn spells(&self, b: &ClientBuild) -> Result<Vec<ClientSpell>, SourceError> {
+        tables::spells(&tables::SpellTables {
+            spell: &self.table("Spell", b).await?,
+            effect: &self.table("SpellEffect", b).await?,
+            misc: &self.table("SpellMisc", b).await?,
+            duration: &self.table("SpellDuration", b).await?,
+        })
+    }
+}
+
 impl ClientTablesSource for Wago {
     async fn builds(&self, p: Product) -> Result<Vec<ClientBuild>, SourceError> {
         let url = self.url("api/builds")?;
@@ -153,6 +164,7 @@ impl ClientTablesSource for Wago {
         let effects = tables::item_effects(&self.table("ItemEffect", b).await?)?;
         let links = tables::item_x_effects(&self.table("ItemXItemEffect", b).await?)?;
         let spell_names = tables::spell_names(&self.table("SpellName", b).await?)?;
+        let spells = self.spells(b).await?;
         let icon_files = tables::icon_files(&self.table("ManifestInterfaceData", b).await?)?;
         let zones = tables::ui_maps(&self.table("UiMap", b).await?)?;
         let maps = tables::maps(&self.table("Map", b).await?)?;
@@ -164,6 +176,7 @@ impl ClientTablesSource for Wago {
             item_classes,
             effects: tables::join_effects(&links, &effects),
             spell_names,
+            spells,
             icon_files,
             zones,
             maps,
@@ -176,11 +189,13 @@ impl ClientTablesSource for Wago {
         let items = tables::item_sparse(&self.table("ItemSparse", b).await?)?;
         let effects = tables::era_item_effects(&self.table("ItemEffect", b).await?)?;
         let spell_names = tables::spell_names(&self.table("SpellName", b).await?)?;
+        let spells = self.spells(b).await?;
         Ok(EraClientTables {
             build: b.clone(),
             items,
             effects,
             spell_names,
+            spells,
         })
     }
 }

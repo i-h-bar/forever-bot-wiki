@@ -10,9 +10,10 @@ use wowbot_domain::{
 };
 
 use crate::records::{
-    ClientItemClass, ClientItemEffect, ClientItemRow, EraClientTables, ForeverClientTables,
-    ForeverDbData, ItemDbData, PolestarItem,
+    ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, EraClientTables,
+    ForeverClientTables, ForeverDbData, ItemDbData, PolestarItem,
 };
+use crate::spell_text::Spellbook;
 
 /// The assembled catalog and how many duplicate upstream rows were dropped.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,7 +63,9 @@ fn group_effects(effects: Vec<ClientItemEffect>) -> HashMap<ItemId, Vec<ClientIt
 fn effect_lines(
     effects: Option<&Vec<ClientItemEffect>>,
     names: &HashMap<SpellId, String>,
+    spells: &HashMap<SpellId, ClientSpell>,
 ) -> Vec<ItemEffectLine> {
+    let book = Spellbook::new(spells, names);
     let mut found: Vec<(EffectTrigger, SpellId, &String)> = effects
         .into_iter()
         .flatten()
@@ -80,6 +83,7 @@ fn effect_lines(
             trigger,
             spell,
             spell_name: name.clone(),
+            description: book.describe(spell),
         })
         .collect()
 }
@@ -95,6 +99,8 @@ struct ItemSources {
     era_effects: HashMap<ItemId, Vec<ClientItemEffect>>,
     forever_spells: HashMap<SpellId, String>,
     era_spells: HashMap<SpellId, String>,
+    forever_spell_text: HashMap<SpellId, ClientSpell>,
+    era_spell_text: HashMap<SpellId, ClientSpell>,
 }
 
 impl ItemSources {
@@ -137,9 +143,17 @@ impl ItemSources {
             item.starts_quest = r.starts_quest;
         }
         item.effects = if forever_row.is_some() {
-            effect_lines(self.forever_effects.get(&id), &self.forever_spells)
+            effect_lines(
+                self.forever_effects.get(&id),
+                &self.forever_spells,
+                &self.forever_spell_text,
+            )
         } else {
-            effect_lines(self.era_effects.get(&id), &self.era_spells)
+            effect_lines(
+                self.era_effects.get(&id),
+                &self.era_spells,
+                &self.era_spell_text,
+            )
         };
         item.icon = class
             .and_then(|c| c.icon_file)
@@ -172,6 +186,8 @@ pub fn assemble(
         era_effects: group_effects(era.effects),
         forever_spells: forever.spell_names.into_iter().rev().collect(),
         era_spells: era.spell_names.into_iter().rev().collect(),
+        forever_spell_text: index(forever.spells, |s| s.id),
+        era_spell_text: index(era.spells, |s| s.id),
     };
 
     let items = dedupe(fdb.items, "item", d, |i| i.id)
@@ -240,8 +256,8 @@ mod tests {
     };
 
     use crate::records::{
-        ClientItemClass, ClientItemEffect, ClientItemRow, EraClientTables, FdbItem,
-        ForeverClientTables, ForeverDbData, ItemDbData, PolestarItem,
+        ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, ClientSpellEffect,
+        EraClientTables, FdbItem, ForeverClientTables, ForeverDbData, ItemDbData, PolestarItem,
     };
 
     struct Inputs {
@@ -291,6 +307,7 @@ mod tests {
                 item_classes: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
                 icon_files: vec![],
                 zones: vec![],
                 maps: vec![],
@@ -302,6 +319,7 @@ mod tests {
                 items: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
             },
         }
     }
@@ -478,6 +496,7 @@ mod tests {
             trigger,
             spell: SpellId::new(spell),
             spell_name: name.into(),
+            description: None,
         };
         assert_eq!(
             item(&a, 1).effects,
@@ -490,6 +509,51 @@ mod tests {
             item(&a, 2).effects,
             vec![line(1, EffectTrigger::Use, 60, "EraSpell")]
         );
+    }
+
+    #[test]
+    fn effect_descriptions_fill_from_the_same_client_as_the_effect() {
+        let spell = |id, text: &str| ClientSpell {
+            id: SpellId::new(id),
+            description: text.into(),
+            duration_ms: Some(12_000),
+            effects: vec![ClientSpellEffect {
+                index: 0,
+                min_hundredths: 20_000,
+                max_hundredths: 20_000,
+                period_ms: 0,
+                chain_targets: 0,
+            }],
+        };
+        let mut i = fixture();
+        i.fdb.items = vec![fdb_item(1, "A"), fdb_item(2, "B")];
+        i.forever.items = vec![row(1, 20, 1)];
+        i.forever.effects = vec![effect(1, 2, 20), effect(1, 0, 21)];
+        i.forever.spell_names = vec![
+            (SpellId::new(20), "Destiny".into()),
+            (SpellId::new(21), "Odd".into()),
+        ];
+        i.forever.spells = vec![
+            spell(20, "Increases Strength by $s1 for $d."),
+            spell(21, "Within $a1 yards."),
+        ];
+        i.era.items = vec![row(2, 30, 1)];
+        i.era.effects = vec![effect(2, 0, 20)];
+        i.era.spell_names = vec![(SpellId::new(20), "Destiny".into())];
+        i.era.spells = vec![spell(20, "Era gives $s1.")];
+        let a = i.run();
+        let texts = |id| -> Vec<Option<String>> {
+            item(&a, id)
+                .effects
+                .iter()
+                .map(|e| e.description.clone())
+                .collect()
+        };
+        assert_eq!(
+            texts(1),
+            vec![None, Some("Increases Strength by 200 for 12 sec.".into())]
+        );
+        assert_eq!(texts(2), vec![Some("Era gives 200.".into())]);
     }
 
     #[test]

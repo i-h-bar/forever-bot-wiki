@@ -14,7 +14,7 @@ use wowbot_adapter_wago::{Wago, WagoConfig};
 use wowbot_domain::{ClientBuild, IconFileId, ItemId, SpellId};
 use wowbot_ingest_core::error::SourceError;
 use wowbot_ingest_core::ports::{ClientTablesSource, Product};
-use wowbot_ingest_core::records::ClientItemEffect;
+use wowbot_ingest_core::records::{ClientItemEffect, ClientSpell, ClientSpellEffect};
 
 const FOREVER: &str = "1.60.1.71346";
 const ERA: &str = "1.15.9.71313";
@@ -48,6 +48,10 @@ async fn server() -> MockServer {
         "ItemEffect",
         "ItemXItemEffect",
         "SpellName",
+        "Spell",
+        "SpellEffect",
+        "SpellMisc",
+        "SpellDuration",
         "ManifestInterfaceData",
         "UiMap",
         "Map",
@@ -56,7 +60,15 @@ async fn server() -> MockServer {
     ] {
         serve(&server, t, FOREVER, fixture(t)).await;
     }
-    for t in ["ItemSparse", "ItemEffect", "SpellName"] {
+    for t in [
+        "ItemSparse",
+        "ItemEffect",
+        "SpellName",
+        "Spell",
+        "SpellEffect",
+        "SpellMisc",
+        "SpellDuration",
+    ] {
         serve(&server, t, ERA, fixture(&format!("era_{t}"))).await;
     }
     server
@@ -167,6 +179,39 @@ async fn era_effects_use_parent_item_id() {
         }
     );
     assert_eq!(t.spell_names.len(), 3);
+}
+
+#[tokio::test]
+async fn spells_join_effects_and_durations_at_difficulty_zero() {
+    let server = server().await;
+    let t = wago(&server).load_forever(&b(FOREVER)).await.unwrap();
+    let effect = |base, period_ms| ClientSpellEffect {
+        index: 0,
+        min_hundredths: base,
+        max_hundredths: base,
+        period_ms,
+        chain_targets: 0,
+    };
+    assert_eq!(
+        t.spells,
+        vec![
+            ClientSpell {
+                id: SpellId::new(172),
+                description: "Corrupts the target, causing $o1 Shadow damage over $d.".into(),
+                duration_ms: Some(12_000),
+                effects: vec![effect(1_000, 3_000)],
+            },
+            ClientSpell {
+                id: SpellId::new(17_152),
+                description: "Increases Strength by $s1 for $d.".into(),
+                duration_ms: Some(12_000),
+                effects: vec![effect(20_000, 0)],
+            },
+        ]
+    );
+    let era = wago(&server).load_era(&b(ERA)).await.unwrap();
+    assert_eq!(era.spells.len(), 1);
+    assert_eq!(era.spells[0].effects, vec![effect(20_000, 0)]);
 }
 
 #[tokio::test]

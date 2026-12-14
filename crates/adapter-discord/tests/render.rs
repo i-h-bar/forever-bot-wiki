@@ -90,7 +90,8 @@ fn destiny_item() -> Item {
             n: 0,
             trigger: EffectTrigger::ChanceOnHit,
             spell: SpellId::new(17152),
-            spell_name: "Increases your Strength by 200 for 10 sec.".into(),
+            spell_name: "Destiny".into(),
+            description: Some("Increases your Strength by 200 for 10 sec.".into()),
         }],
     }
 }
@@ -834,8 +835,25 @@ fn effect_text_is_escaped_exactly_once() {
     let mut v = destiny();
     if let EntityView::Item(i) = &mut v.view {
         i.item.effects[0].spell_name = "Fire-Touched (Rank 2) *x*".into();
+        i.item.effects[0].description = None;
     }
     let t = text(&render_view(&v, Mode::Public));
     assert!(t.contains(r"Fire\-Touched \(Rank 2\) \*x\*"), "{t}");
     assert!(!t.contains(r"\\"), "double escaping: {t}");
+}
+
+#[test]
+fn effect_shows_the_description_and_falls_back_to_the_name() {
+    let mut v = destiny();
+    let t = text(&render_view(&v, Mode::Public));
+    assert!(
+        t.contains("Chance on hit: Increases your Strength by 200 for 10 sec."),
+        "{t}"
+    );
+    assert!(!t.contains("Chance on hit: Destiny"), "{t}");
+    if let EntityView::Item(i) = &mut v.view {
+        i.item.effects[0].description = None;
+    }
+    let t = text(&render_view(&v, Mode::Public));
+    assert!(t.contains("Chance on hit: Destiny"), "{t}");
 }
