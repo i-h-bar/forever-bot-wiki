@@ -5,14 +5,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 
 use wowbot_domain::{
-    CatalogData, EffectTrigger, IconFileId, IconName, Item, ItemEffectLine, ItemId, NamedZone,
-    SpellId, StatsSource, UiMapId, locate,
+    CatalogData, EffectTrigger, IconFileId, IconName, Item, ItemEffectLine, ItemId, ItemSource,
+    NamedZone, NpcId, ObjectId, SourceRef, SpellId, StatsSource, UiMapId, locate,
 };
 
 use crate::records::{
-    ClientItemClass, ClientItemEffect, ClientItemRow, EraClientTables, ForeverClientTables,
-    ForeverDbData, ItemDbData, PolestarItem,
+    ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, EraClientTables,
+    ForeverClientTables, ForeverDbData, ItemDbData, LootData, PolestarItem,
 };
+use crate::spell_text::Spellbook;
 
 /// The assembled catalog and how many duplicate upstream rows were dropped.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,7 +63,9 @@ fn group_effects(effects: Vec<ClientItemEffect>) -> HashMap<ItemId, Vec<ClientIt
 fn effect_lines(
     effects: Option<&Vec<ClientItemEffect>>,
     names: &HashMap<SpellId, String>,
+    spells: &HashMap<SpellId, ClientSpell>,
 ) -> Vec<ItemEffectLine> {
+    let book = Spellbook::new(spells, names);
     let mut found: Vec<(EffectTrigger, SpellId, &String)> = effects
         .into_iter()
         .flatten()
@@ -80,6 +83,7 @@ fn effect_lines(
             trigger,
             spell,
             spell_name: name.clone(),
+            description: book.describe(spell),
         })
         .collect()
 }
@@ -95,6 +99,8 @@ struct ItemSources {
     era_effects: HashMap<ItemId, Vec<ClientItemEffect>>,
     forever_spells: HashMap<SpellId, String>,
     era_spells: HashMap<SpellId, String>,
+    forever_spell_text: HashMap<SpellId, ClientSpell>,
+    era_spell_text: HashMap<SpellId, ClientSpell>,
 }
 
 impl ItemSources {
@@ -137,9 +143,17 @@ impl ItemSources {
             item.starts_quest = r.starts_quest;
         }
         item.effects = if forever_row.is_some() {
-            effect_lines(self.forever_effects.get(&id), &self.forever_spells)
+            effect_lines(
+                self.forever_effects.get(&id),
+                &self.forever_spells,
+                &self.forever_spell_text,
+            )
         } else {
-            effect_lines(self.era_effects.get(&id), &self.era_spells)
+            effect_lines(
+                self.era_effects.get(&id),
+                &self.era_spells,
+                &self.era_spell_text,
+            )
         };
         item.icon = class
             .and_then(|c| c.icon_file)
@@ -147,6 +161,32 @@ impl ItemSources {
             .and_then(|f| IconName::from_file_name(f));
         item
     }
+}
+
+/// Adds fallback drops for (item, NPC or object) pairs forever-db lacks, when
+/// the catalog knows both ends; forever-db's own rows always win.
+fn add_fallback_loot(catalog: &mut CatalogData, loot: Vec<ItemSource>) {
+    let items: HashSet<ItemId> = catalog.items.iter().map(|i| i.id).collect();
+    let npcs: HashSet<NpcId> = catalog.npcs.iter().map(|n| n.id).collect();
+    let objects: HashSet<ObjectId> = catalog.objects.iter().map(|o| o.id).collect();
+    let mut seen: HashSet<(ItemId, SourceRef)> = catalog
+        .item_sources
+        .iter()
+        .map(|s| (s.item, s.from))
+        .collect();
+    let known = |s: &ItemSource| {
+        items.contains(&s.item)
+            && match s.from {
+                SourceRef::Npc(id) => npcs.contains(&id),
+                SourceRef::Object(id) => objects.contains(&id),
+                SourceRef::Item(_) => false,
+            }
+    };
+    let added: Vec<ItemSource> = loot
+        .into_iter()
+        .filter(|s| known(s) && seen.insert((s.item, s.from)))
+        .collect();
+    catalog.item_sources.extend(added);
 }
 
 /// Combines every source into one catalog (spec 7.2, 7.3, 7.5): Polestar
@@ -158,6 +198,7 @@ pub fn assemble(
     items: ItemDbData,
     forever: ForeverClientTables,
     era: EraClientTables,
+    loot: LootData,
 ) -> Assembled {
     let mut drops = BTreeMap::new();
     let d = &mut drops;
@@ -172,6 +213,8 @@ pub fn assemble(
         era_effects: group_effects(era.effects),
         forever_spells: forever.spell_names.into_iter().rev().collect(),
         era_spells: era.spell_names.into_iter().rev().collect(),
+        forever_spell_text: index(forever.spells, |s| s.id),
+        era_spell_text: index(era.spells, |s| s.id),
     };
 
     let items = dedupe(fdb.items, "item", d, |i| i.id)
@@ -202,7 +245,7 @@ pub fn assemble(
         })
         .collect();
 
-    let catalog = CatalogData {
+    let mut catalog = CatalogData {
         items,
         npcs: dedupe(fdb.npcs, "npc", d, |n| n.id),
         objects: dedupe(fdb.objects, "object", d, |o| o.id),
@@ -224,6 +267,7 @@ pub fn assemble(
         factions: dedupe(forever.factions, "faction", d, |f| f.id),
         maps: dedupe(forever.maps, "map", d, |m| m.id),
     };
+    add_fallback_loot(&mut catalog, loot.sources);
     Assembled {
         catalog,
         dropped_duplicates: drops,
@@ -234,14 +278,16 @@ pub fn assemble(
 mod tests {
     use super::*;
     use wowbot_domain::{
-        ClientBuild, EffectTrigger, ForeverDbVersion, Hundredths, IconFileId, ItemDbCommit,
-        ItemEffectLine, ItemId, ItemStats, MapFrame, MapId, Money, Quality, Spawn, SpawnKind,
-        SpellId, StatKey, StatsSource, UiMapId,
+        ChanceTenths, ClientBuild, EffectTrigger, ForeverDbVersion, GameObject, Hundredths,
+        IconFileId, ItemDbCommit, ItemEffectLine, ItemId, ItemSource, ItemStats, MapFrame, MapId,
+        Money, Npc, NpcId, ObjectId, Quality, SourceRef, Spawn, SpawnKind, SpellId, StatKey,
+        StatsSource, UiMapId,
     };
 
     use crate::records::{
-        ClientItemClass, ClientItemEffect, ClientItemRow, EraClientTables, FdbItem,
-        ForeverClientTables, ForeverDbData, ItemDbData, PolestarItem,
+        ClientItemClass, ClientItemEffect, ClientItemRow, ClientSpell, ClientSpellEffect,
+        EraClientTables, FdbItem, ForeverClientTables, ForeverDbData, ItemDbData, LootData,
+        PolestarItem,
     };
 
     struct Inputs {
@@ -249,11 +295,12 @@ mod tests {
         items: ItemDbData,
         forever: ForeverClientTables,
         era: EraClientTables,
+        loot: LootData,
     }
 
     impl Inputs {
         fn run(self) -> Assembled {
-            assemble(self.fdb, self.items, self.forever, self.era)
+            assemble(self.fdb, self.items, self.forever, self.era, self.loot)
         }
     }
 
@@ -291,6 +338,7 @@ mod tests {
                 item_classes: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
                 icon_files: vec![],
                 zones: vec![],
                 maps: vec![],
@@ -302,6 +350,11 @@ mod tests {
                 items: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
+            },
+            loot: LootData {
+                origin: "pfQuest@test".into(),
+                sources: vec![],
             },
         }
     }
@@ -478,6 +531,7 @@ mod tests {
             trigger,
             spell: SpellId::new(spell),
             spell_name: name.into(),
+            description: None,
         };
         assert_eq!(
             item(&a, 1).effects,
@@ -490,6 +544,102 @@ mod tests {
             item(&a, 2).effects,
             vec![line(1, EffectTrigger::Use, 60, "EraSpell")]
         );
+    }
+
+    #[test]
+    fn effect_descriptions_fill_from_the_same_client_as_the_effect() {
+        let spell = |id, text: &str| ClientSpell {
+            id: SpellId::new(id),
+            description: text.into(),
+            duration_ms: Some(12_000),
+            effects: vec![ClientSpellEffect {
+                index: 0,
+                min_hundredths: 20_000,
+                max_hundredths: 20_000,
+                period_ms: 0,
+                chain_targets: 0,
+            }],
+        };
+        let mut i = fixture();
+        i.fdb.items = vec![fdb_item(1, "A"), fdb_item(2, "B")];
+        i.forever.items = vec![row(1, 20, 1)];
+        i.forever.effects = vec![effect(1, 2, 20), effect(1, 0, 21)];
+        i.forever.spell_names = vec![
+            (SpellId::new(20), "Destiny".into()),
+            (SpellId::new(21), "Odd".into()),
+        ];
+        i.forever.spells = vec![
+            spell(20, "Increases Strength by $s1 for $d."),
+            spell(21, "Within $a1 yards."),
+        ];
+        i.era.items = vec![row(2, 30, 1)];
+        i.era.effects = vec![effect(2, 0, 20)];
+        i.era.spell_names = vec![(SpellId::new(20), "Destiny".into())];
+        i.era.spells = vec![spell(20, "Era gives $s1.")];
+        let a = i.run();
+        let texts = |id| -> Vec<Option<String>> {
+            item(&a, id)
+                .effects
+                .iter()
+                .map(|e| e.description.clone())
+                .collect()
+        };
+        assert_eq!(
+            texts(1),
+            vec![None, Some("Increases Strength by 200 for 12 sec.".into())]
+        );
+        assert_eq!(texts(2), vec![Some("Era gives 200.".into())]);
+    }
+
+    #[test]
+    fn loot_fills_gaps_without_overriding_forever_db() {
+        let src = |item, from, pct: Option<f64>| ItemSource {
+            item: ItemId::new(item),
+            from,
+            chance: pct.and_then(ChanceTenths::from_percent),
+        };
+        let npc = |id| SourceRef::Npc(NpcId::new(id));
+        let obj = |id| SourceRef::Object(ObjectId::new(id));
+        let mut i = fixture();
+        i.fdb.items = vec![fdb_item(1, "Cruel Barb"), fdb_item(2, "Letter")];
+        i.fdb.npcs = vec![bare_npc(639), bare_npc(646)];
+        i.fdb.objects = vec![GameObject {
+            id: ObjectId::new(7),
+            name: None,
+            object_type: None,
+        }];
+        i.fdb.item_sources = vec![src(2, npc(639), Some(100.0))];
+        i.loot.sources = vec![
+            src(2, npc(639), Some(50.0)), // forever-db already has it: ignored
+            src(1, npc(639), Some(20.0)), // gap: added
+            src(1, obj(7), None),         // known object: added
+            src(1, npc(999), Some(5.0)),  // unknown NPC: dropped
+            src(1, obj(8), Some(5.0)),    // unknown object: dropped
+            src(3, npc(639), Some(5.0)),  // unknown item: dropped
+            src(1, SourceRef::Item(ItemId::new(2)), None), // not a drop: dropped
+        ];
+        let mut got = i.run().catalog.item_sources;
+        got.sort_by_key(|s| (s.item, s.from));
+        assert_eq!(
+            got,
+            vec![
+                src(1, npc(639), Some(20.0)),
+                src(1, obj(7), None),
+                src(2, npc(639), Some(100.0)),
+            ]
+        );
+    }
+
+    fn bare_npc(id: u32) -> Npc {
+        Npc {
+            id: NpcId::new(id),
+            name: None,
+            subname: None,
+            level_min: None,
+            level_max: None,
+            rank: None,
+            faction_template: None,
+        }
     }
 
     #[test]

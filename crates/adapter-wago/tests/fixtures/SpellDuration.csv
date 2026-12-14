@@ -1,0 +1,4 @@
+ID,Duration,DurationPerLevel,MaxDuration,DurationPerResource
+1,10000,0,10000,0
+21,-1,0,-1,0
+29,12000,0,12000,0

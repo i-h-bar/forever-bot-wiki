@@ -1,0 +1,22 @@
+[package]
+name = "wowbot-adapter-pfquest"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wowbot-domain.workspace = true
+wowbot-ingest-core.workspace = true
+reqwest.workspace = true
+url.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

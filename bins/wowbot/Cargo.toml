@@ -1,0 +1,27 @@
+[package]
+name = "wowbot"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wowbot-domain.workspace = true
+wowbot-app.workspace = true
+wowbot-adapter-postgres = { path = "../../crates/adapter-postgres" }
+wowbot-adapter-discord.workspace = true
+tokio = { workspace = true, features = ["signal", "net"] }
+axum.workspace = true
+rustls.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+thiserror.workspace = true
+url.workspace = true
+dotenvy.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

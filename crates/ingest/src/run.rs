@@ -7,7 +7,7 @@ use crate::builds::{BuildChoice, choose_build};
 use crate::error::{SourceError, WriteError};
 use crate::ports::{
     Alert, Alerter, ApplySummary, CatalogWriter, ClientTablesSource, FailureReason,
-    ForeverDbSource, ItemStatsSource, Product, RunRecord, Stage,
+    ForeverDbSource, ItemStatsSource, LootSource, Product, RunRecord, Stage,
 };
 use crate::validate::{ValidationError, ValidationOptions, validate};
 
@@ -65,24 +65,27 @@ const fn write_at(stage: Stage) -> impl Fn(WriteError) -> (Stage, IngestError) {
 }
 
 /// The ingest use case, generic over its ports.
-pub struct Ingest<F, I, C, W, A> {
+pub struct Ingest<F, I, C, L, W, A> {
     /// forever-db releases.
     pub forever_db: F,
     /// Polestar item database.
     pub item_db: I,
     /// Client tables.
     pub client: C,
+    /// Fallback drop tables.
+    pub loot: L,
     /// Catalog database.
     pub writer: W,
     /// Where failure alerts go, if anywhere.
     pub alerter: Option<A>,
 }
 
-impl<F, I, C, W, A> Ingest<F, I, C, W, A>
+impl<F, I, C, L, W, A> Ingest<F, I, C, L, W, A>
 where
     F: ForeverDbSource,
     I: ItemStatsSource,
     C: ClientTablesSource,
+    L: LootSource,
     W: CatalogWriter,
     A: Alerter,
 {
@@ -187,7 +190,10 @@ where
         let forever_tables = self.client.load_forever(&wowf).await.map_err(&download)?;
         let era_tables = self.client.load_era(&era).await.map_err(&download)?;
 
-        let assembled = assemble(fdb, items, forever_tables, era_tables);
+        let loot = self.loot.load().await.map_err(&download)?;
+        tracing::info!(origin = %loot.origin, rows = loot.sources.len(), "loaded fallback loot");
+
+        let assembled = assemble(fdb, items, forever_tables, era_tables, loot);
         if !assembled.dropped_duplicates.is_empty() {
             tracing::warn!(dropped = ?assembled.dropped_duplicates, "dropped duplicate upstream rows");
         }
@@ -278,7 +284,7 @@ mod tests {
         ForeverDbSource, ItemStatsSource, LastRun, Product, RunRecord, Stage,
     };
     use crate::records::{
-        EraClientTables, FdbItem, ForeverClientTables, ForeverDbData, ItemDbData,
+        EraClientTables, FdbItem, ForeverClientTables, ForeverDbData, ItemDbData, LootData,
     };
 
     const SHA: &str = "a0e7745a0a2c07dce88ecc27cc72df2747655854";
@@ -404,6 +410,7 @@ mod tests {
                 item_classes: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
                 icon_files: vec![],
                 zones: vec![],
                 maps: vec![],
@@ -417,6 +424,7 @@ mod tests {
                 items: vec![],
                 effects: vec![],
                 spell_names: vec![],
+                spells: vec![],
             })
         }
     }
@@ -501,7 +509,18 @@ mod tests {
         }
     }
 
-    type TestIngest = Ingest<FakeFdb, FakeItems, FakeClient, FakeWriter, FakeAlerter>;
+    struct FakeLoot;
+
+    impl LootSource for FakeLoot {
+        async fn load(&self) -> Result<LootData, SourceError> {
+            Ok(LootData {
+                origin: "pfQuest@test".into(),
+                sources: vec![],
+            })
+        }
+    }
+
+    type TestIngest = Ingest<FakeFdb, FakeItems, FakeClient, FakeLoot, FakeWriter, FakeAlerter>;
 
     fn ingest(last: Option<LastRun>) -> TestIngest {
         Ingest {
@@ -513,6 +532,7 @@ mod tests {
                 forever_builds: vec![b("1.60.1.71346")],
                 fail_forever: None,
             },
+            loot: FakeLoot,
             writer: FakeWriter {
                 last,
                 ..FakeWriter::default()

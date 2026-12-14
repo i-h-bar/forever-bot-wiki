@@ -1,0 +1,10 @@
+---
+source: crates/adapter-discord/tests/render.rs
+expression: "render_notice(\"This menu is out of date.\")"
+---
+[
+  {
+    "type": 10,
+    "content": "This menu is out of date."
+  }
+]

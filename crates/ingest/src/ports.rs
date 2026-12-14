@@ -8,7 +8,7 @@ use wowbot_domain::{
 };
 
 use crate::error::{AlertError, SourceError, WriteError};
-use crate::records::{EraClientTables, ForeverClientTables, ForeverDbData, ItemDbData};
+use crate::records::{EraClientTables, ForeverClientTables, ForeverDbData, ItemDbData, LootData};
 
 /// A game product on wago.tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,12 @@ pub trait ItemStatsSource: Send + Sync {
 }
 
 /// Client tables (wago.tools).
+/// Fallback drop tables (Classic Era), read at a version pinned in the adapter.
+pub trait LootSource: Send + Sync {
+    /// Loads every NPC and object drop.
+    fn load(&self) -> impl Future<Output = Result<LootData, SourceError>> + Send;
+}
+
 pub trait ClientTablesSource: Send + Sync {
     /// Builds available for a product.
     fn builds(

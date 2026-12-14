@@ -1,0 +1,102 @@
+---
+source: crates/adapter-discord/tests/render.rs
+expression: "render_view(&destiny(), Mode::Ephemeral)"
+---
+[
+  {
+    "type": 17,
+    "accent_color": 10696174,
+    "components": [
+      {
+        "type": 9,
+        "components": [
+          {
+            "type": 10,
+            "content": "### Destiny\nBinds when equipped · Two-Hand · Sword\n155 - 233 Damage   Speed 3.60   (53.9 DPS)\n+14 Strength · +5 Stamina\nChance on hit: Increases your Strength by 200 for 10 sec.\nItem Level 57 · Requires Level 52 · Sells for 30g 46s 31c"
+          }
+        ],
+        "accessory": {
+          "type": 11,
+          "media": {
+            "url": "https://wow.zamimg.com/images/wow/icons/large/inv_sword_19.jpg"
+          }
+        }
+      },
+      {
+        "type": 14,
+        "divider": true
+      },
+      {
+        "type": 10,
+        "content": "Known sources\n**Dropped by**\nFive — Level 10–12 · Durotar · 6.6%\nSix — Kalimdor"
+      },
+      {
+        "type": 10,
+        "content": "**Contained in**\nOld Lion Statue — 25%"
+      },
+      {
+        "type": 14,
+        "divider": true
+      },
+      {
+        "type": 1,
+        "components": [
+          {
+            "type": 3,
+            "options": [
+              {
+                "default": false,
+                "description": "Level 10–12 · Durotar · 6.6%",
+                "label": "Five",
+                "value": "npc:5"
+              },
+              {
+                "default": false,
+                "description": "Kalimdor",
+                "label": "Six",
+                "value": "npc:6"
+              }
+            ],
+            "custom_id": "v1:rel:item:647:dropped-by:0",
+            "disabled": false,
+            "placeholder": "Dropped by…"
+          }
+        ]
+      },
+      {
+        "type": 1,
+        "components": [
+          {
+            "type": 3,
+            "options": [
+              {
+                "default": false,
+                "description": "25%",
+                "label": "Old Lion Statue",
+                "value": "object:31"
+              }
+            ],
+            "custom_id": "v1:rel:item:647:contained-in:0",
+            "disabled": false,
+            "placeholder": "Contained in…"
+          }
+        ]
+      },
+      {
+        "type": 1,
+        "components": [
+          {
+            "type": 2,
+            "custom_id": "v1:share:item:647",
+            "label": "Share to channel",
+            "style": 2
+          }
+        ]
+      },
+      {
+        "type": 10,
+        "content": "-# [Wowhead](<https://www.wowhead.com/forever/item=647>) · Data: forever-db 2026.12.1 + pfQuest · client 1.60.1.71346"
+      }
+    ]
+  }
+]

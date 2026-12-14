@@ -312,6 +312,7 @@ fn item_effects(items: &[Item]) -> R<Staged> {
                 })?,
             ),
             ("spell_name", texts(&rows, |r| Some(r.1.spell_name.clone()))),
+            ("description", texts(&rows, |r| r.1.description.clone())),
         ],
     ))
 }

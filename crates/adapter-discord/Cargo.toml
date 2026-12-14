@@ -1,0 +1,26 @@
+[package]
+name = "wowbot-adapter-discord"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wowbot-domain.workspace = true
+wowbot-app.workspace = true
+twilight-model.workspace = true
+twilight-gateway = { workspace = true, features = ["rustls-webpki-roots", "zlib"] }
+twilight-http = { workspace = true, features = ["rustls-webpki-roots", "decompression"] }
+tokio.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+insta.workspace = true
+
+[lints]
+workspace = true

@@ -132,6 +132,34 @@ pub struct ClientItemEffect {
     pub spell: SpellId,
 }
 
+/// One effect of a spell: the values its description template refers to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientSpellEffect {
+    /// Effect index, from 0 (the template's `$s1` is index 0).
+    pub index: u8,
+    /// Smallest amount, in hundredths of a point.
+    pub min_hundredths: i32,
+    /// Largest amount, in hundredths; equal to the minimum unless the amount varies.
+    pub max_hundredths: i32,
+    /// Aura tick period in milliseconds; 0 when the effect does not tick.
+    pub period_ms: u32,
+    /// How many targets the effect chains to (`$x`).
+    pub chain_targets: u32,
+}
+
+/// A spell's description template and the values it can refer to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientSpell {
+    /// Spell.
+    pub id: SpellId,
+    /// `Description_lang`, a template such as `Increases Strength by $s1 for $d.`
+    pub description: String,
+    /// Duration in milliseconds; `None` when unknown or unlimited.
+    pub duration_ms: Option<u32>,
+    /// Effects (difficulty 0 only).
+    pub effects: Vec<ClientSpellEffect>,
+}
+
 /// The Forever client tables at one build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForeverClientTables {
@@ -145,6 +173,8 @@ pub struct ForeverClientTables {
     pub effects: Vec<ClientItemEffect>,
     /// Spell names.
     pub spell_names: Vec<(SpellId, String)>,
+    /// Spell description templates and their values.
+    pub spells: Vec<ClientSpell>,
     /// Icon file names (`Interface\ICONS\` entries only).
     pub icon_files: Vec<(IconFileId, String)>,
     /// UI map names.
@@ -168,4 +198,15 @@ pub struct EraClientTables {
     pub effects: Vec<ClientItemEffect>,
     /// Spell names.
     pub spell_names: Vec<(SpellId, String)>,
+    /// Spell description templates and their values.
+    pub spells: Vec<ClientSpell>,
+}
+
+/// Fallback drop sources from a Classic Era loot database, for drops forever-db lacks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LootData {
+    /// Where the data came from, e.g. `pfQuest@104f356`.
+    pub origin: String,
+    /// NPC and object drops, chance when known.
+    pub sources: Vec<ItemSource>,
 }

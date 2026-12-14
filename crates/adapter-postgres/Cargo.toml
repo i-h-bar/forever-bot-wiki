@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 wowbot-domain.workspace = true
 wowbot-ingest-core.workspace = true
+wowbot-app.workspace = true
 sqlx.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
