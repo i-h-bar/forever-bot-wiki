@@ -181,8 +181,12 @@ The steps follow spec section 11, run in order and safe to re-run:
 Done by hand afterwards (runbook): register the runner, which needs a one-time token from
 GitHub. The bot's secrets arrive with the first deploy.
 
-The pods get `DATABASE_URL` from env vars built from the CNPG-generated Secret: the ingest
-connects as `wowbot_ingest`, the bot as `wowbot_bot`. Everything else comes from the ConfigMap.
+Database URLs are never stored whole. Host (`wowbot-db-rw.wowbot.svc:5432`), database and user
+names are plain config. Each pod loads only its own role's password from the Secret
+`install.sh` generated into `DB_PASSWORD`, and Kubernetes composes
+`DATABASE_URL=postgres://<role>:$(DB_PASSWORD)@wowbot-db-rw.wowbot.svc:5432/wowbot`. The ingest
+uses `wowbot_ingest` and the bot uses `wowbot_bot`. Generated passwords are alphanumeric, so they
+need no URL escaping. Everything else comes from the ConfigMap.
 
 ### Workloads
 
