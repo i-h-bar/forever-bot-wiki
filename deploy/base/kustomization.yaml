@@ -1,0 +1,12 @@
+# The app: everything the deploy runner applies on each merge into main.
+# Images are set at deploy time (by digest); see deploy/scripts/deploy.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: wowbot
+resources:
+  - configmap.yaml
+  - bot.yaml
+  - ingest.yaml
+  - network-policies.yaml
