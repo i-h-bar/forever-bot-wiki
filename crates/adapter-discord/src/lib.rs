@@ -2,6 +2,7 @@
 //! everything a click needs in its `custom_id`.
 
 mod budget;
+mod coins;
 mod custom_id;
 mod plan;
 mod render;
