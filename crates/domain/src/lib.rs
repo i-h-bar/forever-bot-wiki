@@ -21,6 +21,7 @@ pub mod npc;
 pub mod object;
 pub mod quest;
 pub mod source;
+pub mod text;
 pub mod world;
 pub mod wowhead;
 
