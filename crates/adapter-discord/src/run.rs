@@ -16,6 +16,7 @@ use twilight_model::id::Id;
 use twilight_model::id::marker::ApplicationMarker;
 use wowbot_app::{App, Catalog};
 
+use crate::coins::{COIN_TIMEOUT, CoinEmojis, ensure_coins};
 use crate::plan::{IncomingComponent, IncomingMessage, Outgoing, on_component, on_message};
 
 /// How long a clean shutdown waits for the gateway to acknowledge the close.
@@ -135,6 +136,7 @@ fn handle<C: Catalog + 'static>(
     app: &Arc<App<C>>,
     http: &Arc<Client>,
     app_id: Option<Id<ApplicationMarker>>,
+    coins: Option<CoinEmojis>,
 ) {
     match event {
         Event::MessageCreate(m) => {
@@ -142,7 +144,7 @@ fn handle<C: Catalog + 'static>(
             let Some(app_id) = app_id else { return };
             let now = Instant::now();
             tokio::spawn(async move {
-                let out = on_message(&app, incoming_message(&m), now, None).await;
+                let out = on_message(&app, incoming_message(&m), now, coins.as_ref()).await;
                 execute(&http, app_id, out).await;
             });
         }
@@ -153,7 +155,7 @@ fn handle<C: Catalog + 'static>(
                 let Some(c) = incoming_component(&i) else {
                     return;
                 };
-                let out = on_component(&app, c, None).await;
+                let out = on_component(&app, c, coins.as_ref()).await;
                 execute(&http, app_id, out).await;
             });
         }
@@ -172,6 +174,8 @@ pub async fn run<C: Catalog + 'static>(
     shutdown: impl Future<Output = ()> + Send,
 ) -> Result<(), RunError> {
     let http = Arc::new(Client::new(token.clone()));
+    // Coins are optional decoration: ensure_coins gives up within COIN_TIMEOUT.
+    let coins = ensure_coins(&http, COIN_TIMEOUT).await;
     let intents = Intents::GUILDS | Intents::GUILD_MESSAGES | Intents::MESSAGE_CONTENT;
     let mut shard = Shard::new(ShardId::ONE, token, intents);
     let wanted = EventTypeFlags::READY
@@ -212,7 +216,7 @@ pub async fn run<C: Catalog + 'static>(
             Event::GatewayClose(frame) => {
                 tracing::warn!(code = frame.as_ref().map(|f| f.code), "gateway closed");
             }
-            _ => handle(event, &app, &http, app_id),
+            _ => handle(event, &app, &http, app_id, coins),
         }
     }
     health.gateway_up.store(false, Ordering::Relaxed);

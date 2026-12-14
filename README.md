@@ -63,6 +63,11 @@ pulling changes that add migrations).
 
    `84992` is View Channels, Send Messages, Embed Links and Read Message History. The bot never
    edits or deletes anyone's message.
+
+   On its first start, the bot uploads three coin emojis (`coin_gold_v1`, `coin_silver_v1` and
+   `coin_copper_v1`, drawn by `scripts/draw-coins.py`) to its own application, under
+   **Emojis** in the developer portal. Prices use them. If that fails, prices fall back to
+   `1g 2s 3c` text.
 5. Run it:
 
    ```sh

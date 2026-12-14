@@ -3886,7 +3886,9 @@ dependencies = [
 name = "wowbot-adapter-discord"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "insta",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
@@ -3895,6 +3897,7 @@ dependencies = [
  "twilight-gateway",
  "twilight-http",
  "twilight-model",
+ "wiremock",
  "wowbot-app",
  "wowbot-domain",
 ]
