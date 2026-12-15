@@ -111,65 +111,114 @@ const fn step_cost(previous: Option<u8>, c: u8) -> u8 {
     }
 }
 
+/// One query character with what comparing it needs.
+struct Key {
+    c: u8,
+    /// The keys around it, as [`bit`]s.
+    close: u64,
+    /// Cost of leaving it out.
+    remove: u8,
+}
+
+fn keys(query: &[u8]) -> Vec<Key> {
+    let previous = once(None).chain(query.iter().copied().map(Some));
+    query
+        .iter()
+        .zip(previous)
+        .map(|(&c, p)| Key {
+            c,
+            close: letters(neighbours(c)),
+            remove: step_cost(p, c),
+        })
+        .collect()
+}
+
+/// Three rows of costs, reused between comparisons.
+#[derive(Default)]
+struct Rows {
+    before: Vec<u8>,
+    above: Vec<u8>,
+    row: Vec<u8>,
+}
+
+/// More than any limit: a cell outside the band.
+const FAR: u8 = u8::MAX;
+
 /// How far `query` is from `name`, or `None` when that is above `limit`.
-/// An edit distance (optimal string alignment) with the costs above.
-fn cost(query: &[u8], name: &[u8], limit: u8) -> Option<u8> {
-    let mut before: Vec<u8> = Vec::with_capacity(name.len() + 1);
-    let mut above: Vec<u8> = Vec::with_capacity(name.len() + 1);
-    let mut row: Vec<u8> = Vec::with_capacity(name.len() + 1);
+///
+/// An edit distance (optimal string alignment) with the costs above. Each
+/// extra or missing character costs at least 1, so only cells within `limit`
+/// of the diagonal can matter; the rest stay [`FAR`].
+fn cost(query: &[Key], name: &[u8], limit: u8, rows: &mut Rows) -> Option<u8> {
+    let Rows { before, above, row } = rows;
+    let reach = usize::from(limit);
+    for r in [&mut *before, &mut *above, &mut *row] {
+        r.clear();
+        r.resize(name.len() + 1, FAR);
+    }
     let mut total = 0u8;
-    above.push(total);
     let mut previous = None;
-    for &n in name {
+    *above.first_mut()? = 0;
+    for (cell, &n) in above.iter_mut().skip(1).zip(name) {
         total = total.saturating_add(step_cost(previous, n));
-        above.push(total);
+        *cell = total;
         previous = Some(n);
     }
 
     let mut previous_q = None;
-    for &q in query {
-        let remove = step_cost(previous_q, q);
-        let close = letters(neighbours(q));
-        let mut left = above.first()?.saturating_add(remove);
+    for (i, key) in query.iter().enumerate() {
+        // Columns `start..=end` of this row, where column `c` ends at `name[c - 1]`.
+        let start = (i + 1).saturating_sub(reach).max(1);
+        let end = (i + 1 + reach).min(name.len());
+        let mut left = if i < reach {
+            above.first()?.saturating_add(key.remove)
+        } else {
+            FAR
+        };
+        *row.first_mut()? = left;
         let mut lowest = left;
-        row.clear();
-        row.push(left);
-        let mut previous_n = None;
-        let swaps = once(None).chain(before.iter().copied().map(Some));
-        for ((&n, pair), swap) in name
-            .iter()
-            .zip(above.windows(2))
-            .zip(swaps.chain(std::iter::repeat(None)))
+        let mut previous_n = start.checked_sub(2).and_then(|c| name.get(c)).copied();
+        let cells = row.get_mut(start..=end)?;
+        let pairs = above.get(start - 1..=end)?.windows(2);
+        let no_swap = (start == 1).then_some(&FAR);
+        let swaps = no_swap
+            .into_iter()
+            .chain(before.get(start.saturating_sub(2)..)?);
+        for (((cell, &n), pair), &swap) in cells
+            .iter_mut()
+            .zip(name.get(start - 1..end)?)
+            .zip(pairs)
+            .zip(swaps)
         {
             let &[diagonal, up] = pair else { continue };
-            let change = if q == n {
+            let change = if key.c == n {
                 0
-            } else if close & bit(n) != 0 {
+            } else if key.close & bit(n) != 0 {
                 SLIP
             } else {
                 TYPO
             };
             let mut best = diagonal
                 .saturating_add(change)
-                .min(up.saturating_add(remove))
+                .min(up.saturating_add(key.remove))
                 .min(left.saturating_add(step_cost(previous_n, n)));
-            if let Some(swap) = swap
-                && previous_n == Some(q)
-                && previous_q == Some(n)
-            {
+            if previous_n == Some(key.c) && previous_q == Some(n) {
                 best = best.min(swap.saturating_add(SLIP));
             }
-            row.push(best);
+            *cell = best;
             lowest = lowest.min(best);
             left = best;
             previous_n = Some(n);
         }
+        if let Some(beyond) = row.get_mut(end + 1) {
+            *beyond = FAR;
+        }
         if lowest > limit {
             return None;
         }
-        previous_q = Some(q);
-        std::mem::swap(&mut before, &mut above);
-        std::mem::swap(&mut above, &mut row);
+        previous_q = Some(key.c);
+        std::mem::swap(before, above);
+        std::mem::swap(above, row);
     }
     above.last().copied().filter(|&c| c <= limit)
 }
@@ -257,33 +306,34 @@ enum Step {
 }
 
 /// A prepared query with what each comparison needs.
-struct Needle<'a> {
-    text: &'a [u8],
+struct Needle {
+    keys: Vec<Key>,
     letters: u64,
     words: usize,
     limit: u8,
     filter: bool,
+    rows: Rows,
 }
 
-impl Needle<'_> {
+impl Needle {
     /// Whether more of `a`'s distinct letters are missing from `b` than the
     /// limit allows. Each one costs at least a [`SLIP`].
     fn too_many_missing(&self, a: u64, b: u64) -> bool {
         (a & !b).count_ones() > u32::from(self.limit)
     }
 
-    fn cost(&self, text: &[u8], letters: u64) -> Option<u8> {
+    fn cost(&mut self, text: &[u8], letters: u64) -> Option<u8> {
         if self.filter
-            && (text.len().abs_diff(self.text.len()) > usize::from(self.limit)
+            && (text.len().abs_diff(self.keys.len()) > usize::from(self.limit)
                 || self.too_many_missing(self.letters, letters)
                 || self.too_many_missing(letters, self.letters))
         {
             return None;
         }
-        cost(self.text, text, self.limit)
+        cost(&self.keys, text, self.limit, &mut self.rows)
     }
 
-    fn compare(&self, name: &Name) -> Option<(Step, u8)> {
+    fn compare(&mut self, name: &Name) -> Option<(Step, u8)> {
         if self.filter && self.too_many_missing(self.letters, name.letters) {
             return None;
         }
@@ -368,12 +418,13 @@ impl NameIndex {
     /// changes the speed.
     fn run(&self, q: &NameQuery, filter: bool) -> Matches {
         let text = q.text().as_bytes();
-        let needle = Needle {
-            text,
+        let mut needle = Needle {
+            keys: keys(text),
             letters: letters(text),
             words: q.text().split(' ').count(),
             limit: limit(text.len()),
             filter,
+            rows: Rows::default(),
         };
         let only = q.kind().map(|k| [k]);
         let kinds = only
@@ -465,6 +516,91 @@ mod tests {
         assert!(NameQuery::new(&"a".repeat(81), None).is_none());
     }
 
+    fn cost_of(query: &str, name: &str, limit: u8) -> Option<u8> {
+        let mut rows = Rows::default();
+        cost(&keys(query.as_bytes()), name.as_bytes(), limit, &mut rows)
+    }
+
+    /// `cost` without the band: slower and simpler, to check it against.
+    fn reference(query: &[u8], name: &[u8], limit: u8) -> Option<u8> {
+        let mut before: Vec<u8> = Vec::with_capacity(name.len() + 1);
+        let mut above: Vec<u8> = Vec::with_capacity(name.len() + 1);
+        let mut row: Vec<u8> = Vec::with_capacity(name.len() + 1);
+        let mut total = 0u8;
+        above.push(total);
+        let mut previous = None;
+        for &n in name {
+            total = total.saturating_add(step_cost(previous, n));
+            above.push(total);
+            previous = Some(n);
+        }
+
+        let mut previous_q = None;
+        for &q in query {
+            let remove = step_cost(previous_q, q);
+            let close = letters(neighbours(q));
+            let mut left = above.first()?.saturating_add(remove);
+            let mut lowest = left;
+            row.clear();
+            row.push(left);
+            let mut previous_n = None;
+            let swaps = once(None).chain(before.iter().copied().map(Some));
+            for ((&n, pair), swap) in name
+                .iter()
+                .zip(above.windows(2))
+                .zip(swaps.chain(std::iter::repeat(None)))
+            {
+                let &[diagonal, up] = pair else { continue };
+                let change = if q == n {
+                    0
+                } else if close & bit(n) != 0 {
+                    SLIP
+                } else {
+                    TYPO
+                };
+                let mut best = diagonal
+                    .saturating_add(change)
+                    .min(up.saturating_add(remove))
+                    .min(left.saturating_add(step_cost(previous_n, n)));
+                if let Some(swap) = swap
+                    && previous_n == Some(q)
+                    && previous_q == Some(n)
+                {
+                    best = best.min(swap.saturating_add(SLIP));
+                }
+                row.push(best);
+                lowest = lowest.min(best);
+                left = best;
+                previous_n = Some(n);
+            }
+            if lowest > limit {
+                return None;
+            }
+            previous_q = Some(q);
+            std::mem::swap(&mut before, &mut above);
+            std::mem::swap(&mut above, &mut row);
+        }
+        above.last().copied().filter(|&c| c <= limit)
+    }
+
+    #[test]
+    fn the_band_never_changes_a_cost() {
+        let names: BTreeSet<String> = fixture().iter().map(|(_, n)| prepare(n)).collect();
+        for name in names.iter().take(20) {
+            for typo in typos(name) {
+                for other in &names {
+                    for limit in 0..=4 {
+                        assert_eq!(
+                            cost_of(&typo, other, limit),
+                            reference(typo.as_bytes(), other.as_bytes(), limit),
+                            "{typo} -> {other} within {limit}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn typo_costs_in_half_points() {
         for (q, n, want) in [
@@ -479,13 +615,9 @@ mod tests {
             ("brb", "barb", 2),
             ("barb", "barb", 0),
         ] {
-            assert_eq!(
-                cost(q.as_bytes(), n.as_bytes(), 8),
-                Some(want),
-                "{q} -> {n}"
-            );
+            assert_eq!(cost_of(q, n, 8), Some(want), "{q} -> {n}");
         }
-        assert_eq!(cost(b"crual", b"cruel", 1), None);
+        assert_eq!(cost_of("crual", "cruel", 1), None);
         assert_eq!([3, 4, 8, 9, 12, 13].map(limit), [0, 2, 2, 3, 3, 4]);
     }
 

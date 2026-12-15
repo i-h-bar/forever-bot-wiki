@@ -3,8 +3,8 @@
 use std::future::Future;
 
 use wowbot_domain::{
-    DataVersion, ItemId, ItemView, NpcId, NpcView, ObjectId, ObjectView, QuestId, QuestView,
-    Relation, RelationPage,
+    Candidate, DataVersion, EntityRef, ItemId, ItemView, NpcId, NpcView, ObjectId, ObjectView,
+    QuestId, QuestView, Relation, RelationPage,
 };
 
 /// The catalog could not answer.
@@ -44,4 +44,16 @@ pub trait Catalog: Send + Sync {
     fn data_version(
         &self,
     ) -> impl Future<Output = Result<Option<DataVersion>, CatalogError>> + Send;
+}
+
+/// The names people can search for.
+pub trait Names: Send + Sync {
+    /// Every live entity with a non-blank name.
+    fn names(&self) -> impl Future<Output = Result<Vec<(EntityRef, String)>, CatalogError>> + Send;
+    /// What a menu shows for `entities`, in the order given. Entities no
+    /// longer live are left out.
+    fn candidates(
+        &self,
+        entities: &[EntityRef],
+    ) -> impl Future<Output = Result<Vec<Candidate>, CatalogError>> + Send;
 }

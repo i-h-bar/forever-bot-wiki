@@ -6,4 +6,4 @@ mod ports;
 
 pub use app::{App, Expansion, Viewed};
 pub use cooldown::Cooldown;
-pub use ports::{Catalog, CatalogError};
+pub use ports::{Catalog, CatalogError, Names};

@@ -185,6 +185,25 @@ pub struct RelationEntry {
     pub role: Option<EntryRole>,
 }
 
+/// One of several entities a name search found, with enough to tell them apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    /// The entity.
+    pub entity: EntityRef,
+    /// Its name.
+    pub name: String,
+    /// Item quality, for items.
+    pub quality: Option<Quality>,
+    /// Item level, for items.
+    pub item_level: Option<u16>,
+    /// Lowest level (NPC level or quest level).
+    pub level_min: Option<u16>,
+    /// Highest level.
+    pub level_max: Option<u16>,
+    /// Where it mostly spawns.
+    pub zone: Option<String>,
+}
+
 /// One page of a relation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelationPage {
