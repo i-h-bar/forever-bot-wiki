@@ -11,9 +11,10 @@ use twilight_model::http::interaction::{
 use twilight_model::id::Id;
 use twilight_model::id::marker::{ChannelMarker, InteractionMarker, MessageMarker, UserMarker};
 use wowbot_app::{App, Catalog, CatalogError, Names, Reply};
+use wowbot_domain::EntityRef;
 
 use crate::custom_id::{ComponentId, OptionValue};
-use crate::render::{Mode, render_list, render_notice, render_shared, render_view};
+use crate::render::{Mode, render_choice, render_list, render_notice, render_shared, render_view};
 
 const OUT_OF_DATE: &str = "This menu is out of date.";
 const FAILED: &str = "Couldn't load that right now.";
@@ -89,7 +90,7 @@ pub struct IncomingComponent<'a> {
     pub user: Id<UserMarker>,
 }
 
-/// Replies for a message: one public view per linked entity, nothing on failure.
+/// Replies for a message: one public view or menu per link or name, nothing on failure.
 pub async fn on_message<C: Catalog + Names>(
     app: &App<C>,
     m: IncomingMessage<'_>,
@@ -103,9 +104,9 @@ pub async fn on_message<C: Catalog + Names>(
         Ok(Some(expansion)) => expansion
             .replies
             .iter()
-            .filter_map(|r| match r {
-                Reply::View(v) => Some(render_view(v, Mode::Public, coins)),
-                Reply::Choice(_) => None,
+            .map(|r| match r {
+                Reply::View(v) => render_view(v, Mode::Public, coins),
+                Reply::Choice(c) => render_choice(c),
             })
             .map(|components| Outgoing::Reply {
                 channel: m.channel,
@@ -161,6 +162,20 @@ fn failed(c: &IncomingComponent<'_>, e: &CatalogError) -> Vec<Outgoing> {
     notice(c, FAILED)
 }
 
+/// The picked entity's view, for the clicking user only.
+async fn open<C: Catalog>(
+    app: &App<C>,
+    c: &IncomingComponent<'_>,
+    entity: EntityRef,
+    coins: Option<&CoinEmojis>,
+) -> Vec<Outgoing> {
+    match app.open(entity).await {
+        Ok(Some(v)) => ephemeral(c, render_view(&v, Mode::Ephemeral, coins)),
+        Ok(None) => notice(c, GONE),
+        Err(e) => failed(c, &e),
+    }
+}
+
 /// Responses for a click on a select or button.
 pub async fn on_component<C: Catalog>(
     app: &App<C>,
@@ -176,11 +191,7 @@ pub async fn on_component<C: Catalog>(
                 return notice(&c, OUT_OF_DATE);
             };
             match value {
-                OptionValue::Entity(e) => match app.open(e).await {
-                    Ok(Some(v)) => ephemeral(&c, render_view(&v, Mode::Ephemeral, coins)),
-                    Ok(None) => notice(&c, GONE),
-                    Err(e) => failed(&c, &e),
-                },
+                OptionValue::Entity(e) => open(app, &c, e, coins).await,
                 OptionValue::More => match app.page(relation, 0).await {
                     Ok(Some((p, data))) => ephemeral(&c, render_list(&p, data.as_ref())),
                     Ok(None) => notice(&c, GONE),
@@ -188,6 +199,10 @@ pub async fn on_component<C: Catalog>(
                 },
             }
         }
+        ComponentId::Pick => match c.values.first().and_then(|v| OptionValue::parse(v)) {
+            Some(OptionValue::Entity(e)) => open(app, &c, e, coins).await,
+            Some(OptionValue::More) | None => notice(&c, OUT_OF_DATE),
+        },
         ComponentId::Page { relation, page } => {
             let update = |components| {
                 vec![respond(

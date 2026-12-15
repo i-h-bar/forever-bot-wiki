@@ -18,9 +18,9 @@ use wowbot_adapter_discord::{
 };
 use wowbot_app::{App, Catalog, CatalogError, Names};
 use wowbot_domain::{
-    Candidate, DataVersion, EntityRef, Item, ItemId, ItemView, NpcId, NpcView, ObjectId,
-    ObjectView, QuestId, QuestView, Relation, RelationEntry, RelationPage, Spawns,
-    WowheadLinkExtractor,
+    BracketNameExtractor, Candidate, DataVersion, EntityRef, Item, ItemId, ItemView, NpcId,
+    NpcView, ObjectId, ObjectView, QuestId, QuestView, Relation, RelationEntry, RelationPage,
+    Spawns, WowheadLinkExtractor,
 };
 
 const USER: u64 = 4242;
@@ -124,16 +124,35 @@ impl Catalog for Fake {
 )]
 impl Names for Fake {
     async fn names(&self) -> Result<Vec<(EntityRef, String)>, CatalogError> {
-        Ok(vec![])
+        Ok([1, 2]
+            .map(|id| (EntityRef::Item(ItemId::new(id)), "Twin".to_owned()))
+            .into())
     }
 
-    async fn candidates(&self, _: &[EntityRef]) -> Result<Vec<Candidate>, CatalogError> {
-        Ok(vec![])
+    async fn candidates(&self, wanted: &[EntityRef]) -> Result<Vec<Candidate>, CatalogError> {
+        Ok(wanted
+            .iter()
+            .map(|&entity| Candidate {
+                entity,
+                name: "Twin".into(),
+                quality: None,
+                item_level: None,
+                level_min: None,
+                level_max: None,
+                zone: None,
+            })
+            .collect())
     }
 }
 
 fn app() -> App<Fake> {
-    App::new(Fake, vec![Box::new(WowheadLinkExtractor)])
+    App::new(
+        Fake,
+        vec![
+            Box::new(WowheadLinkExtractor),
+            Box::new(BracketNameExtractor),
+        ],
+    )
 }
 
 fn t0() -> Instant {
@@ -404,4 +423,49 @@ async fn missing_entities_and_errors_have_their_own_notices() {
     assert_ephemeral_notice(&out, "Couldn't load that right now.");
     let out = on_component(&app(), button("v1:share:item:66"), None).await;
     assert_ephemeral_notice(&out, "Couldn't load that right now.");
+}
+
+#[tokio::test]
+async fn an_unclear_name_gets_one_public_menu() {
+    let a = app();
+    a.reload_names().await.unwrap();
+    let out = on_message(&a, msg("the [[twin]] thing"), t0(), None).await;
+    let [
+        Outgoing::Reply {
+            channel,
+            to,
+            components,
+        },
+    ] = out.as_slice()
+    else {
+        panic!("{out:?}")
+    };
+    assert_eq!((channel.get(), to.get()), (1, 2));
+    let sent = json(components);
+    for part in ["Did you mean…", "v1:pick", "item:1", "item:2"] {
+        assert!(sent.contains(part), "{part}: {sent}");
+    }
+}
+
+#[tokio::test]
+async fn picking_from_a_menu_opens_it_privately() {
+    let value = ["item:1".to_owned()];
+    let out = on_component(&app(), select("v1:pick", &value), None).await;
+    let r = respond(&out);
+    assert_eq!(r.kind, InteractionResponseType::ChannelMessageWithSource);
+    let data = r.data.as_ref().unwrap();
+    assert!(data.flags.unwrap().contains(MessageFlags::EPHEMERAL));
+    assert!(json(&data.components).contains("### Item 1"));
+    assert!(json(&data.components).contains("v1:share:item:1"));
+
+    for (value, notice) in [
+        ("npc:424242", "That's no longer in the game data."),
+        ("item:66", "Couldn't load that right now."),
+        ("item:0", "This menu is out of date."),
+        ("more", "This menu is out of date."),
+    ] {
+        let value = [value.to_owned()];
+        let out = on_component(&app(), select("v1:pick", &value), None).await;
+        assert_ephemeral_notice(&out, notice);
+    }
 }

@@ -10,10 +10,11 @@ use twilight_model::channel::message::component::{
 };
 use twilight_model::id::Id;
 use twilight_model::id::marker::UserMarker;
-use wowbot_app::Viewed;
-use wowbot_domain::text::{entry_detail, entry_label, quality_colour};
+use wowbot_app::{Choice, Viewed};
+use wowbot_domain::text::{candidate_detail, entry_detail, entry_label, quality_colour};
 use wowbot_domain::{
-    DataVersion, EntityKind, EntityRef, EntityView, RelationEntry, RelationPage, wowhead_url,
+    Candidate, DataVersion, EntityKind, EntityRef, EntityView, RelationEntry, RelationPage,
+    wowhead_url,
 };
 
 use crate::budget::{TextBudget, text_len, truncate_chars};
@@ -222,13 +223,21 @@ fn select(p: &RelationPage, with_more: bool) -> Option<Component> {
             value: OptionValue::More.encode(),
         });
     }
-    Some(row(vec![Component::SelectMenu(SelectMenu {
-        channel_types: None,
-        custom_id: ComponentId::Relation {
+    Some(menu(
+        ComponentId::Relation {
             relation: p.relation,
             page: p.page,
-        }
-        .encode(),
+        },
+        &format!("{}…", p.relation.kind.title()),
+        options,
+    ))
+}
+
+/// A row holding one select.
+fn menu(id: ComponentId, placeholder: &str, options: Vec<SelectMenuOption>) -> Component {
+    row(vec![Component::SelectMenu(SelectMenu {
+        channel_types: None,
+        custom_id: id.encode(),
         default_values: None,
         disabled: false,
         id: None,
@@ -236,12 +245,64 @@ fn select(p: &RelationPage, with_more: bool) -> Option<Component> {
         max_values: None,
         min_values: None,
         options: Some(options),
-        placeholder: Some(truncate_chars(
-            &format!("{}…", p.relation.kind.title()),
-            OPTION_TEXT,
-        )),
+        placeholder: Some(truncate_chars(placeholder, OPTION_TEXT)),
         required: None,
-    })]))
+    })])
+}
+
+/// One candidate as an option. `twins` adds its ID, kept whole, because
+/// another option reads the same.
+fn candidate_option(c: &Candidate, twins: bool) -> SelectMenuOption {
+    let detail = candidate_detail(c);
+    let id = format!("#{}", c.entity.id());
+    let description = match (detail.is_empty(), twins) {
+        (true, false) => None,
+        (true, true) => Some(id),
+        (false, false) => Some(truncate_chars(&detail, OPTION_TEXT)),
+        (false, true) => {
+            let id = format!(" · {id}");
+            let room = OPTION_TEXT.saturating_sub(id.chars().count());
+            Some(truncate_chars(&detail, room) + &id)
+        }
+    };
+    SelectMenuOption {
+        default: false,
+        description,
+        emoji: None,
+        label: truncate_chars(&c.name, OPTION_TEXT),
+        value: OptionValue::Entity(c.entity).encode(),
+    }
+}
+
+/// "Did you mean…", with a select of the entities a name could be.
+#[must_use]
+pub fn render_choice(c: &Choice) -> Vec<Component> {
+    let shown: Vec<&Candidate> = c.candidates.iter().take(MAX_OPTIONS).collect();
+    let reads = |c: &Candidate| {
+        (
+            truncate_chars(&c.name, OPTION_TEXT),
+            truncate_chars(&candidate_detail(c), OPTION_TEXT),
+        )
+    };
+    let options = shown
+        .iter()
+        .map(|c| {
+            let twins = shown.iter().filter(|o| reads(o) == reads(c)).count() > 1;
+            candidate_option(c, twins)
+        })
+        .collect();
+    let mut heading = "Did you mean…".to_owned();
+    if c.total > shown.len() {
+        heading.push_str("\nShowing ");
+        heading.push_str(&shown.len().to_string());
+        heading.push_str(" of ");
+        heading.push_str(&c.total.to_string());
+    }
+    let colour = shown.first().map_or(EntityKind::Item, |c| c.entity.kind());
+    vec![container(
+        kind_colour(colour),
+        vec![text(heading), menu(ComponentId::Pick, "Pick one…", options)],
+    )]
 }
 
 fn render(

@@ -1,0 +1,47 @@
+---
+source: crates/adapter-discord/tests/render.rs
+expression: "render_choice(&Choice\n{\n    candidates:\n    vec![staghelm(15_382, \"Fandral Staghelm\", 62, \"Silithus\"),\n    staghelm(2077, \"Melithar Staghelm\", 5, \"Teldrassil\"),\n    staghelm(3516, \"Arch Druid Fandral Staghelm\", 62, \"Darnassus\"),], total:\n    3,\n})"
+---
+[
+  {
+    "type": 17,
+    "accent_color": 5227511,
+    "components": [
+      {
+        "type": 10,
+        "content": "Did you mean…"
+      },
+      {
+        "type": 1,
+        "components": [
+          {
+            "type": 3,
+            "options": [
+              {
+                "default": false,
+                "description": "Level 62 · Silithus",
+                "label": "Fandral Staghelm",
+                "value": "npc:15382"
+              },
+              {
+                "default": false,
+                "description": "Level 5 · Teldrassil",
+                "label": "Melithar Staghelm",
+                "value": "npc:2077"
+              },
+              {
+                "default": false,
+                "description": "Level 62 · Darnassus",
+                "label": "Arch Druid Fandral Staghelm",
+                "value": "npc:3516"
+              }
+            ],
+            "custom_id": "v1:pick",
+            "disabled": false,
+            "placeholder": "Pick one…"
+          }
+        ]
+      }
+    ]
+  }
+]

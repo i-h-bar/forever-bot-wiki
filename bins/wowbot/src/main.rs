@@ -11,8 +11,8 @@ use std::time::Duration;
 use tracing_subscriber::EnvFilter;
 use wowbot_adapter_discord::{Health, run};
 use wowbot_adapter_postgres::PgReader;
-use wowbot_app::App;
-use wowbot_domain::WowheadLinkExtractor;
+use wowbot_app::{App, keep_names_fresh};
+use wowbot_domain::{BracketNameExtractor, WowheadLinkExtractor};
 
 use config::Config;
 use probes::ReadyCheck;
@@ -68,7 +68,13 @@ async fn serve(config: Config) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = Arc::new(App::new(reader, vec![Box::new(WowheadLinkExtractor)]));
+    let app = Arc::new(App::new(
+        reader,
+        vec![
+            Box::new(WowheadLinkExtractor),
+            Box::new(BracketNameExtractor),
+        ],
+    ));
     let health = Arc::new(Health::default());
 
     let listener = match tokio::net::TcpListener::bind(config.probe_addr).await {
@@ -95,6 +101,8 @@ async fn serve(config: Config) -> ExitCode {
             tracing::error!(error = %e, "probe server stopped");
         }
     });
+
+    tokio::spawn(keep_names_fresh(Arc::clone(&app)));
 
     tracing::info!(probe_addr = %config.probe_addr, "starting");
     match run(config.discord_token, app, health, shutdown_signal()).await {

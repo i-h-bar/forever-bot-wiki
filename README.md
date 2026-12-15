@@ -23,12 +23,19 @@ bot  ▸ Destiny
 
 ## What it does
 
-- **Link expansion.** The bot understands Wowhead Forever links to items, quests, NPCs and
-  objects (`https://www.wowhead.com/forever/<kind>=<id>`), up to three per message. Links inside
-  `` `code` `` or `||spoilers||` are ignored. The same link in the same channel is answered at
-  most once every 30 seconds, so a busy conversation doesn't fill up with repeats.
+- **Links and names.** The bot answers two things in a message, up to three per message:
+  - Wowhead Forever links to items, quests, NPCs and objects
+    (`https://www.wowhead.com/forever/<kind>=<id>`).
+  - Names in double square brackets: `I just got [[crual barb]] from the deadmines`. Typos are
+    fine, and slips onto a neighbouring key are forgiven most. A plain name finds items and
+    quests; `[[npc:Staghelm]]`, `[[object:…]]`, `[[item:…]]` and `[[quest:…]]` search one kind.
+    If several things fit, the bot asks "Did you mean…" with a menu. If nothing is close, or far
+    too much is, it stays quiet.
+
+  Anything inside `` `code` `` or `||spoilers||` is ignored. The same thing in the same channel is
+  answered at most once every 30 seconds, so a busy conversation doesn't fill up with repeats.
 - **Rich views.** Each reply is one Discord message, laid out with Components V2. What it shows
-  depends on the link:
+  depends on the kind:
   - **Items:** icon, binding, slot, damage and DPS, stats, effects written out in full ("Increases
     Strength by 200 for 10 sec."), level requirements, and the sell price in coin emojis.
   - **Quests:** level, zone, objectives, steps, money, XP and reputation rewards, and who starts
@@ -92,9 +99,11 @@ migrations first.
 
 A long-running process with one connection to Discord's gateway:
 
-1. It watches messages for Wowhead Forever links.
+1. It watches messages for Wowhead Forever links and `[[names]]`.
 2. It looks each one up in the catalog, connecting as a database role that can only read the
-   catalog.
+   catalog. Names are matched in memory first: the bot holds every name in the catalog (about
+   58,000), reloads them every 10 minutes, and scores typos by how likely they are on a QWERTY
+   keyboard.
 3. It lays out the reply within Discord's size limits. Long views are trimmed, with "…and 4
    more" where entries are left out.
 4. Menu picks and Share presses are answered the same way.
@@ -113,8 +122,8 @@ don't depend on Discord, Postgres or any one data source.
 
 | Crate | Role |
 |---|---|
-| `crates/domain` | Entities, views, link parsing and text formatting. No I/O. |
-| `crates/app` | The bot's use cases: resolving links, the cooldown, building views from a catalog. |
+| `crates/domain` | Entities, views, link parsing, fuzzy name matching and text formatting. No I/O. |
+| `crates/app` | The bot's use cases: resolving links and names, the cooldown, building views from a catalog. |
 | `crates/ingest` | The ingest pipeline: discover, download, assemble, validate, apply. |
 | `crates/adapter-polestar` | Reads forever-db releases from GitHub. |
 | `crates/adapter-wago` | Reads client tables from wago.tools. |
