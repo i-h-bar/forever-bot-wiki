@@ -3978,6 +3978,7 @@ name = "wowbot-domain"
 version = "0.1.0"
 dependencies = [
  "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]

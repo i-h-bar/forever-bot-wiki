@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use twilight_gateway::error::ReceiveMessageErrorType;
 use twilight_gateway::{
     CloseFrame, Event, EventTypeFlags, Intents, Shard, ShardId, StreamExt as _,
 };
@@ -14,7 +15,7 @@ use twilight_model::channel::Message;
 use twilight_model::channel::message::{AllowedMentions, MessageFlags};
 use twilight_model::id::Id;
 use twilight_model::id::marker::ApplicationMarker;
-use wowbot_app::{App, Catalog};
+use wowbot_app::{App, Catalog, Names};
 
 use crate::coins::{COIN_TIMEOUT, CoinEmojis, ensure_coins};
 use crate::plan::{IncomingComponent, IncomingMessage, Outgoing, on_component, on_message};
@@ -131,7 +132,7 @@ async fn execute(http: &Client, app_id: Id<ApplicationMarker>, out: Vec<Outgoing
     }
 }
 
-fn handle<C: Catalog + 'static>(
+fn handle<C: Catalog + Names + 'static>(
     event: Event,
     app: &Arc<App<C>>,
     http: &Arc<Client>,
@@ -167,7 +168,7 @@ fn handle<C: Catalog + 'static>(
 ///
 /// # Errors
 /// [`RunError::FatallyClosed`] when Discord ends the session for good.
-pub async fn run<C: Catalog + 'static>(
+pub async fn run<C: Catalog + Names + 'static>(
     token: String,
     app: Arc<App<C>>,
     health: Arc<Health>,
@@ -200,7 +201,7 @@ pub async fn run<C: Catalog + 'static>(
                 health
                     .gateway_up
                     .store(gateway_up_after(up, None), Ordering::Relaxed);
-                tracing::warn!(error = %e, "gateway receive error");
+                tracing::warn!(error = receive_error(e.kind()), "gateway receive error");
                 continue;
             }
         };
@@ -245,10 +246,33 @@ const fn gateway_up_after(current: bool, received: Option<&Event>) -> bool {
     }
 }
 
+/// What went wrong, without the event: the error's own text quotes the whole
+/// event, which can hold people's messages.
+const fn receive_error(kind: &ReceiveMessageErrorType) -> &'static str {
+    match kind {
+        ReceiveMessageErrorType::Deserializing { .. } => "unreadable gateway event",
+        ReceiveMessageErrorType::Reconnect => "could not reconnect to the gateway",
+        _ => "gateway message could not be decompressed",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{gateway_up_after, incoming_component, incoming_message};
+    use super::{gateway_up_after, incoming_component, incoming_message, receive_error};
     use twilight_gateway::Event;
+    use twilight_gateway::error::ReceiveMessageErrorType;
+
+    #[test]
+    fn receive_errors_never_quote_the_event() {
+        let kind = ReceiveMessageErrorType::Deserializing {
+            event: r#"{"content":"secret plans"}"#.into(),
+        };
+        assert_eq!(receive_error(&kind), "unreadable gateway event");
+        assert_eq!(
+            receive_error(&ReceiveMessageErrorType::Reconnect),
+            "could not reconnect to the gateway"
+        );
+    }
 
     #[test]
     fn receive_errors_keep_the_current_state() {

@@ -10,10 +10,10 @@ mod common;
 use common::fixture::{run, view_catalog};
 use sqlx::PgPool;
 use wowbot_adapter_postgres::PgReader;
-use wowbot_app::Catalog;
+use wowbot_app::{Catalog, Names};
 use wowbot_domain::{
-    ChanceTenths, EntityRef, ItemId, ItemSource, Npc, NpcId, ObjectId, QuestId, Relation,
-    RelationKind, RelationPage, SourceRef,
+    Candidate, ChanceTenths, EntityRef, ItemId, ItemSource, Npc, NpcId, ObjectId, Quality, QuestId,
+    Relation, RelationKind, RelationPage, SourceRef,
 };
 use wowbot_ingest_core::ports::CatalogWriter;
 
@@ -402,4 +402,71 @@ async fn real_destiny_and_vancleef_views() {
             .iter()
             .any(|p| p.relation.kind == RelationKind::Drops && p.total > 0)
     );
+}
+
+async fn as_admin(db: &common::TestDb, sql: &'static str) {
+    let pool = PgPool::connect(&db.admin_url).await.unwrap();
+    sqlx::query(sql).execute(&pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn names_lists_live_named_entities() {
+    let db = seeded().await;
+    as_admin(&db, "UPDATE catalog.item SET removed_run = 1 WHERE id = 25").await;
+    as_admin(&db, "UPDATE catalog.item SET name = ' ' WHERE id = 16305").await;
+    let mut names = reader(&db).await.names().await.unwrap();
+    names.sort();
+    let want: Vec<(EntityRef, String)> = [
+        (item(647), "Destiny"),
+        (quest(2), "Sharptalon's Claw"),
+        (npc(5), "Five"),
+        (npc(6), "Six"),
+        (npc(12_696), "Senani Thunderheart"),
+        (object(31), "Old Lion Statue"),
+    ]
+    .map(|(e, n)| (e, n.to_owned()))
+    .into();
+    assert_eq!(names, want);
+}
+
+#[tokio::test]
+async fn candidates_keep_order_and_skip_removed() {
+    let db = seeded().await;
+    as_admin(&db, "UPDATE catalog.item SET removed_run = 1 WHERE id = 25").await;
+    let r = reader(&db).await;
+    let got = r
+        .candidates(&[quest(2), item(25), npc(5), item(647)])
+        .await
+        .unwrap();
+    let blank = |entity, name: &str| Candidate {
+        entity,
+        name: name.to_owned(),
+        quality: None,
+        item_level: None,
+        level_min: None,
+        level_max: None,
+        zone: None,
+    };
+    assert_eq!(
+        got,
+        [
+            Candidate {
+                level_min: Some(30),
+                level_max: Some(30),
+                ..blank(quest(2), "Sharptalon's Claw")
+            },
+            Candidate {
+                level_min: Some(10),
+                level_max: Some(12),
+                zone: Some("Durotar".into()),
+                ..blank(npc(5), "Five")
+            },
+            Candidate {
+                quality: Some(Quality::Epic),
+                item_level: Some(57),
+                ..blank(item(647), "Destiny")
+            },
+        ]
+    );
+    assert_eq!(r.candidates(&[]).await.unwrap(), []);
 }

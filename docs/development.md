@@ -96,3 +96,10 @@ The Postgres tests start throwaway `postgres:17` containers, so Docker must be r
 rules), shellchecks the scripts, and dry-runs the deploy script and the runner hook. It needs
 `kubectl` and Docker. `scripts/test-cluster-policy.sh` checks the runner's permissions and the
 admission policy against a throwaway k3s in Docker (about a minute).
+
+To time name searches against your local catalog (it fails if any reach 10 ms):
+
+```sh
+BOT_DATABASE_URL=postgres://wowbot_bot:wowbot_bot@localhost:5433/wowbot \
+  cargo run --release -p wowbot-adapter-postgres --example name_search
+```

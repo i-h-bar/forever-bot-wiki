@@ -8,12 +8,12 @@
 use twilight_model::channel::message::Component;
 use twilight_model::id::Id;
 use wowbot_adapter_discord::{
-    CoinEmojis, ComponentId, Mode, OptionValue, TextBudget, format_money, render_list,
-    render_notice, render_view, truncate_chars,
+    CoinEmojis, ComponentId, Mode, OptionValue, TextBudget, format_money, render_choice,
+    render_list, render_notice, render_view, truncate_chars,
 };
-use wowbot_app::Viewed;
+use wowbot_app::{Choice, Viewed};
 use wowbot_domain::{
-    Bonding, ChanceTenths, DataVersion, EffectTrigger, EntityRef, EntityView, EntryRole,
+    Bonding, Candidate, ChanceTenths, DataVersion, EffectTrigger, EntityRef, EntityView, EntryRole,
     GameObject, Hundredths, IconName, Item, ItemEffectLine, ItemId, ItemStats, ItemView, Money,
     Npc, NpcId, NpcRank, NpcView, ObjectId, ObjectView, ObjectiveKind, ObjectiveLine, Quality,
     Quest, QuestId, QuestStep, QuestView, Relation, RelationEntry, RelationKind, RelationPage,
@@ -935,4 +935,127 @@ fn long_quest_rewards_keep_coin_tags_whole() {
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
         assert!(rest[..end].contains('>'), "cut emoji tag: {}", &rest[..end]);
     }
+}
+
+fn candidate(entity: EntityRef, name: &str) -> Candidate {
+    Candidate {
+        entity,
+        name: name.into(),
+        quality: None,
+        item_level: None,
+        level_min: None,
+        level_max: None,
+        zone: None,
+    }
+}
+
+/// The options of the one select in a choice, as (label, description).
+fn choices(components: &[Component]) -> Vec<(String, Option<String>)> {
+    let [Component::Container(c)] = components else {
+        panic!("{components:?}")
+    };
+    let options = c.components.iter().find_map(|c| match c {
+        Component::ActionRow(r) => match r.components.as_slice() {
+            [Component::SelectMenu(m)] => m.options.clone(),
+            _ => None,
+        },
+        _ => None,
+    });
+    options
+        .unwrap()
+        .into_iter()
+        .map(|o| (o.label, o.description))
+        .collect()
+}
+
+#[test]
+fn choice_staghelms() {
+    let staghelm = |id, name: &str, level, zone: &str| Candidate {
+        level_min: Some(level),
+        level_max: Some(level),
+        zone: Some(zone.into()),
+        ..candidate(EntityRef::Npc(NpcId::new(id)), name)
+    };
+    insta::assert_json_snapshot!(
+        "choice_staghelms",
+        render_choice(&Choice {
+            candidates: vec![
+                staghelm(15_382, "Fandral Staghelm", 62, "Silithus"),
+                staghelm(2077, "Melithar Staghelm", 5, "Teldrassil"),
+                staghelm(3516, "Arch Druid Fandral Staghelm", 62, "Darnassus"),
+            ],
+            total: 3,
+        })
+    );
+}
+
+#[test]
+fn choice_25_of_50() {
+    let many = |total| Choice {
+        candidates: (1..=25)
+            .map(|id| candidate(EntityRef::Item(ItemId::new(id)), &format!("Ring {id}")))
+            .collect(),
+        total,
+    };
+    let json = |c: &Choice| serde_json::to_string(&render_choice(c)).unwrap();
+    assert!(json(&many(50)).contains(r"Did you mean…\nShowing 25 of 50"));
+    assert!(!json(&many(25)).contains("Showing"));
+    assert_eq!(choices(&render_choice(&many(50))).len(), 25);
+}
+
+#[test]
+fn choice_same_names_get_their_id() {
+    let head = |id| Candidate {
+        quality: Some(Quality::Epic),
+        item_level: Some(60),
+        ..candidate(EntityRef::Item(ItemId::new(id)), "Head of Onyxia")
+    };
+    let other = Candidate {
+        item_level: Some(45),
+        ..head(3)
+    };
+    let quest = |id| candidate(EntityRef::Quest(QuestId::new(id)), "Call of Water");
+    let got = choices(&render_choice(&Choice {
+        candidates: vec![head(18_422), head(18_423), other, quest(1), quest(2)],
+        total: 5,
+    }));
+    let descriptions: Vec<&str> = got.iter().map(|(_, d)| d.as_deref().unwrap()).collect();
+    assert_eq!(
+        descriptions,
+        [
+            "Epic · Item level 60 · #18422",
+            "Epic · Item level 60 · #18423",
+            "Epic · Item level 45",
+            "#1",
+            "#2",
+        ]
+    );
+}
+
+#[test]
+fn choice_fits_discord_limits() {
+    let long = "Ω".repeat(200);
+    let got = choices(&render_choice(&Choice {
+        candidates: (1001..=1025)
+            .map(|id| Candidate {
+                zone: Some(long.clone()),
+                ..candidate(EntityRef::Npc(NpcId::new(id)), &long)
+            })
+            .collect(),
+        total: 25,
+    }));
+    assert_eq!(got.len(), 25);
+    for (i, (label, description)) in got.iter().enumerate() {
+        let description = description.as_deref().unwrap();
+        assert!(label.chars().count() <= 100);
+        assert!(description.chars().count() <= 100);
+        assert!(description.ends_with(&format!("… · #{}", 1001 + i)));
+    }
+}
+
+#[test]
+fn pick_ids_round_trip() {
+    assert_eq!(ComponentId::Pick.encode(), "v1:pick");
+    assert_eq!(ComponentId::parse("v1:pick"), Some(ComponentId::Pick));
+    assert_eq!(ComponentId::parse("v1:pick:x"), None);
 }

@@ -1,8 +1,8 @@
 //! Display text shared by every renderer: tooltip lines, names, escaping.
 
 use crate::{
-    Bonding, ChanceTenths, EffectTrigger, EntityKind, EntryRole, Hundredths, IconName, NpcRank,
-    Quality, RelationEntry, Side, StatKey,
+    Bonding, Candidate, ChanceTenths, EffectTrigger, EntityKind, EntryRole, Hundredths, IconName,
+    NpcRank, Quality, RelationEntry, Side, StatKey,
 };
 
 /// A hundredths value as a short decimal: `1000 → "10"`, `125 → "1.25"`.
@@ -369,12 +369,95 @@ pub fn entry_label(e: &RelationEntry) -> String {
         .unwrap_or_else(|| format!("{} #{}", kind_label(e.entity.kind()), e.entity.id()))
 }
 
+/// The quality's in-game name.
+#[must_use]
+pub const fn quality_name(q: Quality) -> &'static str {
+    match q {
+        Quality::Poor => "Poor",
+        Quality::Common => "Common",
+        Quality::Uncommon => "Uncommon",
+        Quality::Rare => "Rare",
+        Quality::Epic => "Epic",
+        Quality::Legendary => "Legendary",
+        Quality::Artifact => "Artifact",
+        Quality::Heirloom => "Heirloom",
+    }
+}
+
+/// What tells a candidate from others with its name, joined with ` · `
+/// (`Rare · Item level 24`, `Level 62 · Darnassus`). Raw text.
+#[must_use]
+pub fn candidate_detail(c: &Candidate) -> String {
+    [
+        c.quality.map(|q| quality_name(q).to_owned()),
+        c.item_level.map(|l| format!("Item level {l}")),
+        levels(c.level_min, c.level_max).map(|l| format!("Level {l}")),
+        c.zone.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        Bonding, EffectTrigger, Hundredths, IconName, Money, NpcRank, Quality, Side, StatKey,
+        Bonding, EffectTrigger, EntityRef, Hundredths, IconName, Money, NpcRank, Quality, Side,
+        StatKey,
     };
+
+    fn candidate(kind: EntityKind) -> Candidate {
+        Candidate {
+            entity: EntityRef::new(kind, 1),
+            name: "X".into(),
+            quality: None,
+            item_level: None,
+            level_min: None,
+            level_max: None,
+            zone: None,
+        }
+    }
+
+    #[test]
+    fn candidate_details_tell_namesakes_apart() {
+        let item = Candidate {
+            quality: Some(Quality::Rare),
+            item_level: Some(24),
+            ..candidate(EntityKind::Item)
+        };
+        let npc = Candidate {
+            level_min: Some(62),
+            level_max: Some(62),
+            zone: Some("Darnassus".into()),
+            ..candidate(EntityKind::Npc)
+        };
+        let roamer = Candidate {
+            level_min: Some(10),
+            level_max: Some(12),
+            ..candidate(EntityKind::Npc)
+        };
+        let quest = Candidate {
+            level_min: Some(17),
+            level_max: Some(17),
+            ..candidate(EntityKind::Quest)
+        };
+        let object = Candidate {
+            zone: Some("Durotar".into()),
+            ..candidate(EntityKind::Object)
+        };
+        for (c, want) in [
+            (item, "Rare · Item level 24"),
+            (npc, "Level 62 · Darnassus"),
+            (roamer, "Level 10–12"),
+            (quest, "Level 17"),
+            (object, "Durotar"),
+            (candidate(EntityKind::Item), ""),
+        ] {
+            assert_eq!(candidate_detail(&c), want);
+        }
+    }
 
     #[test]
     fn money_formats_like_the_game() {

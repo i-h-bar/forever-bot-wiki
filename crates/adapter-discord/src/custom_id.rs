@@ -21,6 +21,8 @@ pub enum ComponentId {
     },
     /// The share button on an ephemeral view.
     Share(EntityRef),
+    /// The "Did you mean…" menu.
+    Pick,
 }
 
 fn relation_parts(r: Relation, page: u16) -> String {
@@ -55,6 +57,7 @@ impl ComponentId {
             }
             Self::Page { relation, page } => format!("v1:page:{}", relation_parts(relation, page)),
             Self::Share(e) => format!("v1:share:{e}"),
+            Self::Pick => "v1:pick".to_owned(),
         }
     }
 
@@ -72,6 +75,7 @@ impl ComponentId {
                 Some(Self::Page { relation, page })
             }
             ["v1", "share", kind, id] => EntityRef::parse(&format!("{kind}:{id}")).map(Self::Share),
+            ["v1", "pick"] => Some(Self::Pick),
             _ => None,
         }
     }

@@ -1,5 +1,6 @@
 //! The bot's read-only view of the catalog.
 
+mod names;
 mod relations;
 mod views;
 
@@ -7,10 +8,10 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use wowbot_app::{Catalog, CatalogError};
+use wowbot_app::{Catalog, CatalogError, Names};
 use wowbot_domain::{
-    DataVersion, ItemId, ItemView, NpcId, NpcView, ObjectId, ObjectView, QuestId, QuestView,
-    Relation, RelationPage,
+    Candidate, DataVersion, EntityRef, ItemId, ItemView, NpcId, NpcView, ObjectId, ObjectView,
+    QuestId, QuestView, Relation, RelationPage,
 };
 
 fn cat_err(e: sqlx::Error) -> CatalogError {
@@ -76,5 +77,15 @@ impl Catalog for PgReader {
                 client_build: build?,
             })
         }))
+    }
+}
+
+impl Names for PgReader {
+    async fn names(&self) -> Result<Vec<(EntityRef, String)>, CatalogError> {
+        names::names(&self.pool).await
+    }
+
+    async fn candidates(&self, entities: &[EntityRef]) -> Result<Vec<Candidate>, CatalogError> {
+        names::candidates(&self.pool, entities).await
     }
 }
