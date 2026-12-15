@@ -13,7 +13,7 @@ bot  ▸ Destiny
        155 - 233 Damage  Speed 3.60  (53.9 DPS)
        +10 Strength
        Chance on hit: Increases Strength by 200 for 10 sec.
-       Item Level 57 · Requires Level 52 · Sells for 7 (gold) 24 (copper)
+       Item Level 57 · Requires Level 52 · Vendors for 7 (gold) 24 (copper)
        ──────────────────────────────
        Known sources
        Dropped by

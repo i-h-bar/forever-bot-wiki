@@ -124,7 +124,7 @@ fn item_lines(v: &ItemView, coins: Option<&CoinEmojis>) -> Vec<String> {
             .map(|l| format!("Requires Level {l}")),
         i.sell_price
             .filter(|m| m.0 > 0)
-            .map(|m| format!("Sells for {}", format_money(m, coins))),
+            .map(|m| format!("Vendors for {}", format_money(m, coins))),
     ]));
     if let Some(stats) = &i.stats {
         out.extend(

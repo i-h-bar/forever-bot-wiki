@@ -12,7 +12,7 @@ expression: "render_view(&destiny(), Mode::Ephemeral)"
         "components": [
           {
             "type": 10,
-            "content": "### Destiny\nBinds when equipped · Two-Hand · Sword\n155 - 233 Damage   Speed 3.60   (53.9 DPS)\n+14 Strength · +5 Stamina\nChance on hit: Increases your Strength by 200 for 10 sec.\nItem Level 57 · Requires Level 52 · Sells for 30g 46s 31c"
+            "content": "### Destiny\nBinds when equipped · Two-Hand · Sword\n155 - 233 Damage   Speed 3.60   (53.9 DPS)\n+14 Strength · +5 Stamina\nChance on hit: Increases your Strength by 200 for 10 sec.\nItem Level 57 · Requires Level 52 · Vendors for 30g 46s 31c"
           }
         ],
         "accessory": {
