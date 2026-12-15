@@ -177,10 +177,23 @@ Did you mean…
   "That's no longer in the game data." on a click.
 
 ### Speed and logging
-- Target: under 50 ms per search in a release build over the full list. It's CPU work, so it
-  runs off the async threads. The plan includes measuring it.
+- Target: **under 10 ms per search** (99th percentile, release build, full list), in line with
+  rustcord. A benchmark in the repo checks it on the development machine.
+- A throwaway single-threaded version of these rules, run on the real names on a Ryzen 9 5900X:
+
+  | Search over 32,090 items and quests | Median | 99th percentile |
+  |---|---|---|
+  | Score every name | 0.1–22 ms | up to 24 ms |
+  | Skip names that can't match first | 0.1–7.5 ms | up to 8.7 ms |
+
+- So names are filtered before scoring: every distinct letter on one side that's missing from the
+  other costs at least 0.5, so a name with too many of them can't be within the limit. The filter
+  never changes a result. The prototype found the same number of matches with and without it on 331
+  generated typos; a test in the repo compares the matches themselves.
+- The production VM is slower and the pod is capped at half a CPU, so the bot logs each search's
+  time, and the live check reads it there. Searches still run off the async threads.
 - The pod's 256 MiB limit stays.
-- Message text and search text aren't logged.
+- Message text and search text aren't logged, only the time taken and the number of matches.
 
 ### Repeats
 The 30-second limit per channel applies to the entity found, so a link and a name for the same
@@ -195,6 +208,7 @@ item count as the same thing. A menu is limited by its search text and kind, as 
   searching before names load, and a failed reload keeping the old names.
 - **Postgres:** removed and unnamed rows are left out; details per kind.
 - **Discord:** menu snapshots, including 25 of 50 and same-named entries; picking an entry.
+- **Speed:** the filtered and unfiltered matchers agree; the benchmark above.
 - **Live:** the test bot, with the message quoted in Intent.
 
 Docs: the README's "Link expansion" section gains names, with the prefixes.
