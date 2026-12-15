@@ -90,9 +90,10 @@ mod tests {
     fn ids(text: &str) -> Vec<String> {
         WowheadLinkExtractor
             .extract(text)
-            .iter()
+            .into_iter()
             .map(|f| match f.lookup {
                 Lookup::Exact(e) => e.to_string(),
+                Lookup::Search(q) => panic!("unexpected search {q:?}"),
             })
             .collect()
     }

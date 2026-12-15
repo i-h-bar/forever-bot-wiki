@@ -37,9 +37,10 @@ pub struct App<C> {
     cooldown: Mutex<Cooldown>,
 }
 
-const fn entity_of(lookup: Lookup) -> EntityRef {
+const fn entity_of(lookup: &Lookup) -> Option<EntityRef> {
     match lookup {
-        Lookup::Exact(e) => e,
+        Lookup::Exact(e) => Some(*e),
+        Lookup::Search(_) => None,
     }
 }
 
@@ -84,8 +85,8 @@ impl<C: Catalog> App<C> {
             found
                 .into_iter()
                 .map(|f| f.lookup)
-                .filter(|l| seen.insert(*l))
-                .filter(|l| cooldown.allows(channel, entity_of(*l), now))
+                .filter(|l| seen.insert(l.clone()))
+                .filter(|l| entity_of(l).is_some_and(|e| cooldown.allows(channel, e, now)))
                 .collect()
         };
         let mut views = Vec::new();
@@ -96,7 +97,7 @@ impl<C: Catalog> App<C> {
             match self.resolve(&lookup).await {
                 Ok(Some(view)) => views.push(view),
                 Ok(None) => {}
-                Err(e) => tracing::warn!(error = %e, entity = %entity_of(lookup), "lookup failed"),
+                Err(e) => tracing::warn!(error = %e, lookup = ?entity_of(&lookup), "lookup failed"),
             }
         }
         if views.is_empty() {
@@ -127,6 +128,7 @@ impl<C: Catalog> App<C> {
     pub async fn resolve(&self, lookup: &Lookup) -> Result<Option<EntityView>, CatalogError> {
         match *lookup {
             Lookup::Exact(entity) => self.view(entity).await,
+            Lookup::Search(_) => Ok(None),
         }
     }
 

@@ -143,14 +143,16 @@ impl NameQuery {
 }
 
 /// What a trigger asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Lookup {
     /// One entity by ID.
     Exact(EntityRef),
+    /// Whatever best matches a name.
+    Search(NameQuery),
 }
 
 /// A lookup found in a message, with its byte offset for ordering.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// Byte offset of the match in the message.
     pub offset: usize,
