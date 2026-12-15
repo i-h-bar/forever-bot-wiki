@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{ItemId, NpcId, ObjectId, QuestId};
+use crate::{ItemId, NpcId, ObjectId, QuestId, prepare};
 
 /// The kinds of entity a lookup can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -106,6 +106,40 @@ pub(crate) fn parse_id(s: &str) -> Option<u32> {
         return None;
     }
     s.parse().ok().filter(|&id| id != 0)
+}
+
+/// A name to search for, already prepared for matching.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NameQuery {
+    text: String,
+    kind: Option<EntityKind>,
+}
+
+impl NameQuery {
+    /// Longest text worth searching; the longest real name is 74 characters.
+    const MAX_CHARS: usize = 80;
+
+    /// `None` when `raw` is too long or has nothing to search for.
+    #[must_use]
+    pub fn new(raw: &str, kind: Option<EntityKind>) -> Option<Self> {
+        if raw.chars().count() > Self::MAX_CHARS {
+            return None;
+        }
+        let text = prepare(raw);
+        (!text.is_empty()).then_some(Self { text, kind })
+    }
+
+    /// The prepared text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The kind asked for, if any.
+    #[must_use]
+    pub const fn kind(&self) -> Option<EntityKind> {
+        self.kind
+    }
 }
 
 /// What a trigger asks for.

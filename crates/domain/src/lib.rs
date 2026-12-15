@@ -2,6 +2,7 @@
 //! and the catalog the ingest produces. No I/O lives here.
 
 pub mod build;
+pub mod fuzzy;
 pub mod ids;
 pub mod money;
 pub mod versions;
@@ -28,6 +29,7 @@ pub mod wowhead;
 
 pub use catalog::{CatalogData, RowCounts};
 pub use difficulty::*;
+pub use fuzzy::{MAX_MATCHES, Matches, NameIndex, prepare};
 pub use item::*;
 pub use lookup::*;
 pub use names::*;
