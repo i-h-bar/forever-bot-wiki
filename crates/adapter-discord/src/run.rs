@@ -14,7 +14,7 @@ use twilight_model::channel::Message;
 use twilight_model::channel::message::{AllowedMentions, MessageFlags};
 use twilight_model::id::Id;
 use twilight_model::id::marker::ApplicationMarker;
-use wowbot_app::{App, Catalog};
+use wowbot_app::{App, Catalog, Names};
 
 use crate::coins::{COIN_TIMEOUT, CoinEmojis, ensure_coins};
 use crate::plan::{IncomingComponent, IncomingMessage, Outgoing, on_component, on_message};
@@ -131,7 +131,7 @@ async fn execute(http: &Client, app_id: Id<ApplicationMarker>, out: Vec<Outgoing
     }
 }
 
-fn handle<C: Catalog + 'static>(
+fn handle<C: Catalog + Names + 'static>(
     event: Event,
     app: &Arc<App<C>>,
     http: &Arc<Client>,
@@ -167,7 +167,7 @@ fn handle<C: Catalog + 'static>(
 ///
 /// # Errors
 /// [`RunError::FatallyClosed`] when Discord ends the session for good.
-pub async fn run<C: Catalog + 'static>(
+pub async fn run<C: Catalog + Names + 'static>(
     token: String,
     app: Arc<App<C>>,
     health: Arc<Health>,

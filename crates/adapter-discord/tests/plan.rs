@@ -16,10 +16,11 @@ use twilight_model::id::Id;
 use wowbot_adapter_discord::{
     IncomingComponent, IncomingMessage, Outgoing, on_component, on_message,
 };
-use wowbot_app::{App, Catalog, CatalogError};
+use wowbot_app::{App, Catalog, CatalogError, Names};
 use wowbot_domain::{
-    DataVersion, EntityRef, Item, ItemId, ItemView, NpcId, NpcView, ObjectId, ObjectView, QuestId,
-    QuestView, Relation, RelationEntry, RelationPage, Spawns, WowheadLinkExtractor,
+    Candidate, DataVersion, EntityRef, Item, ItemId, ItemView, NpcId, NpcView, ObjectId,
+    ObjectView, QuestId, QuestView, Relation, RelationEntry, RelationPage, Spawns,
+    WowheadLinkExtractor,
 };
 
 const USER: u64 = 4242;
@@ -114,6 +115,20 @@ impl Catalog for Fake {
             forever_db: "2026.12.1".into(),
             client_build: "1.60.1.71346".into(),
         }))
+    }
+}
+
+#[allow(
+    clippy::unused_async_trait_impl,
+    reason = "fake catalog answers immediately"
+)]
+impl Names for Fake {
+    async fn names(&self) -> Result<Vec<(EntityRef, String)>, CatalogError> {
+        Ok(vec![])
+    }
+
+    async fn candidates(&self, _: &[EntityRef]) -> Result<Vec<Candidate>, CatalogError> {
+        Ok(vec![])
     }
 }
 

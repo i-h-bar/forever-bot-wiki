@@ -10,7 +10,7 @@ use twilight_model::http::interaction::{
 };
 use twilight_model::id::Id;
 use twilight_model::id::marker::{ChannelMarker, InteractionMarker, MessageMarker, UserMarker};
-use wowbot_app::{App, Catalog, CatalogError};
+use wowbot_app::{App, Catalog, CatalogError, Names, Reply};
 
 use crate::custom_id::{ComponentId, OptionValue};
 use crate::render::{Mode, render_list, render_notice, render_shared, render_view};
@@ -90,7 +90,7 @@ pub struct IncomingComponent<'a> {
 }
 
 /// Replies for a message: one public view per linked entity, nothing on failure.
-pub async fn on_message<C: Catalog>(
+pub async fn on_message<C: Catalog + Names>(
     app: &App<C>,
     m: IncomingMessage<'_>,
     now: Instant,
@@ -101,12 +101,16 @@ pub async fn on_message<C: Catalog>(
     }
     match app.expand(m.content, m.channel.get(), now).await {
         Ok(Some(expansion)) => expansion
-            .views
+            .replies
             .iter()
-            .map(|v| Outgoing::Reply {
+            .filter_map(|r| match r {
+                Reply::View(v) => Some(render_view(v, Mode::Public, coins)),
+                Reply::Choice(_) => None,
+            })
+            .map(|components| Outgoing::Reply {
                 channel: m.channel,
                 to: m.id,
-                components: render_view(v, Mode::Public, coins),
+                components,
             })
             .collect(),
         Ok(None) => Vec::new(),
