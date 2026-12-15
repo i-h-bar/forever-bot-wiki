@@ -83,12 +83,30 @@ const fn bit(c: u8) -> u64 {
 }
 
 /// The set of letters and digits in `s`.
-fn letters(s: &[u8]) -> u64 {
-    s.iter().fold(0, |set, &c| set | bit(c))
+const fn letters(mut s: &[u8]) -> u64 {
+    let mut set = 0;
+    while let [c, rest @ ..] = s {
+        set |= bit(*c);
+        s = rest;
+    }
+    set
 }
 
+/// [`neighbours`] of each letter as a set, in [`bit`] order. Digits have none.
+const NEIGHBOURS: [u64; 26] = {
+    let mut sets = [0; 26];
+    let mut rest: &mut [u64] = &mut sets;
+    let mut key = b'a';
+    while let [set, more @ ..] = rest {
+        *set = letters(neighbours(key));
+        key += 1;
+        rest = more;
+    }
+    sets
+};
+
 #[cfg(test)]
-fn near(a: u8, b: u8) -> bool {
+const fn near(a: u8, b: u8) -> bool {
     letters(neighbours(a)) & bit(b) != 0
 }
 
@@ -166,6 +184,7 @@ fn cost(query: &[Key], name: &[u8], limit: u8, rows: &mut Rows) -> Option<u8> {
     }
 
     let mut previous_q = None;
+    let mut previous_lowest = 0u8;
     for (i, key) in query.iter().enumerate() {
         // Columns `start..=end` of this row, where column `c` ends at `name[c - 1]`.
         let start = (i + 1).saturating_sub(reach).max(1);
@@ -213,9 +232,11 @@ fn cost(query: &[Key], name: &[u8], limit: u8, rows: &mut Rows) -> Option<u8> {
         if let Some(beyond) = row.get_mut(end + 1) {
             *beyond = FAR;
         }
-        if lowest > limit {
+        // A swap reaches back over a row, so one dear row alone proves nothing.
+        if lowest > limit && previous_lowest.saturating_add(SLIP) > limit {
             return None;
         }
+        previous_lowest = lowest;
         previous_q = Some(key.c);
         std::mem::swap(before, above);
         std::mem::swap(above, row);
@@ -316,10 +337,23 @@ struct Needle {
 }
 
 impl Needle {
-    /// Whether more of `a`'s distinct letters are missing from `b` than the
-    /// limit allows. Each one costs at least a [`SLIP`].
+    /// Whether the distinct letters of `a` missing from `b` already cost more
+    /// than the limit. Each costs a [`SLIP`] at least, and a [`TYPO`] when
+    /// `b` has none of the keys around it.
     fn too_many_missing(&self, a: u64, b: u64) -> bool {
-        (a & !b).count_ones() > u32::from(self.limit)
+        let limit = u32::from(self.limit);
+        let mut missing = a & !b;
+        if missing.count_ones() > limit {
+            return true;
+        }
+        let mut least = 0;
+        while missing != 0 {
+            let lone = missing.trailing_zeros();
+            let close = NEIGHBOURS.get(lone as usize).copied().unwrap_or(0);
+            least += u32::from(if close & b == 0 { TYPO } else { SLIP });
+            missing &= missing - 1;
+        }
+        least > limit
     }
 
     fn cost(&mut self, text: &[u8], letters: u64) -> Option<u8> {
@@ -521,7 +555,7 @@ mod tests {
         cost(&keys(query.as_bytes()), name.as_bytes(), limit, &mut rows)
     }
 
-    /// `cost` without the band: slower and simpler, to check it against.
+    /// `cost` with no shortcuts: slower and simpler, to check it against.
     fn reference(query: &[u8], name: &[u8], limit: u8) -> Option<u8> {
         let mut before: Vec<u8> = Vec::with_capacity(name.len() + 1);
         let mut above: Vec<u8> = Vec::with_capacity(name.len() + 1);
@@ -540,7 +574,6 @@ mod tests {
             let remove = step_cost(previous_q, q);
             let close = letters(neighbours(q));
             let mut left = above.first()?.saturating_add(remove);
-            let mut lowest = left;
             row.clear();
             row.push(left);
             let mut previous_n = None;
@@ -569,18 +602,36 @@ mod tests {
                     best = best.min(swap.saturating_add(SLIP));
                 }
                 row.push(best);
-                lowest = lowest.min(best);
                 left = best;
                 previous_n = Some(n);
-            }
-            if lowest > limit {
-                return None;
             }
             previous_q = Some(q);
             std::mem::swap(&mut before, &mut above);
             std::mem::swap(&mut above, &mut row);
         }
         above.last().copied().filter(|&c| c <= limit)
+    }
+
+    #[test]
+    fn shortcuts_never_change_a_cost_after_two_typos() {
+        for name in ["destiny", "cutlass", "krol blade", "hogger", "cruel barb"] {
+            for once in typos(name) {
+                for twice in typos(&once) {
+                    for limit in 0..=4 {
+                        assert_eq!(
+                            cost_of(&twice, name, limit),
+                            reference(twice.as_bytes(), name.as_bytes(), limit),
+                            "{twice} -> {name} within {limit}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_slip_and_a_swap_are_both_forgiven() {
+        assert_eq!(cost_of("fetsiny", "destiny", 2), Some(2));
     }
 
     #[test]
@@ -790,6 +841,19 @@ mod tests {
             });
         }
         out
+    }
+
+    #[test]
+    fn the_filter_never_changes_a_result_after_two_typos() {
+        let index = NameIndex::new(fixture());
+        for (name, kind) in [("cruel barb", None), ("staghelm", Some(Npc))] {
+            for once in typos(name) {
+                for twice in typos(&once) {
+                    let q = NameQuery::new(&twice, kind).unwrap();
+                    assert_eq!(index.run(&q, true), index.run(&q, false), "{twice}");
+                }
+            }
+        }
     }
 
     #[test]

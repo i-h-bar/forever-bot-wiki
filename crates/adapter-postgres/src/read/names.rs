@@ -16,7 +16,8 @@ const NAMES: &str = "
     UNION ALL
     SELECT 'object', id, name FROM catalog.object WHERE removed_run IS NULL AND name ~ '\\S'";
 
-// LATERAL, so the spawn_zone view is worked out only for the entities asked for.
+// OFFSET 0 stops Postgres merging the subquery into an ordinary join, which
+// would work out spawn_zone for most of the spawn table (80 ms, not 1).
 const CANDIDATES: &str = "
     SELECT w.kind, w.id, COALESCE(i.name, q.title, n.name, o.name), i.quality, i.item_level,
            COALESCE(n.level_min, q.level), COALESCE(n.level_max, q.level), z.zone
@@ -26,7 +27,7 @@ const CANDIDATES: &str = "
     LEFT JOIN catalog.npc n ON w.kind = 'npc' AND n.id = w.id AND n.removed_run IS NULL
     LEFT JOIN catalog.object o ON w.kind = 'object' AND o.id = w.id AND o.removed_run IS NULL
     LEFT JOIN LATERAL (
-        SELECT zone FROM catalog.spawn_zone s WHERE s.kind = w.kind AND s.entity_id = w.id
+        SELECT zone FROM catalog.spawn_zone s WHERE s.kind = w.kind AND s.entity_id = w.id OFFSET 0
     ) z ON true
     WHERE COALESCE(i.name, q.title, n.name, o.name) IS NOT NULL
     ORDER BY w.n";

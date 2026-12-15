@@ -191,6 +191,8 @@ Did you mean…
   other costs at least 0.5, so a name with too many of them can't be within the limit. The filter
   never changes a result. The prototype found the same number of matches with and without it on 331
   generated typos; a test in the repo compares the matches themselves.
+- As built, the slowest search in the benchmark takes 8.5 ms at the 99th percentile
+  (`smite's hammer`, which finds nothing), and looking up a menu's details under 3 ms.
 - The production VM is slower and the pod is capped at half a CPU, so the bot logs each search's
   time, and the live check reads it there. Searches still run off the async threads.
 - The pod's 256 MiB limit stays.
