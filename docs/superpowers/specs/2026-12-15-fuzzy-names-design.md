@@ -1,6 +1,6 @@
 # Fuzzy name lookups: `[[cruel barb]]`
 
-Status: draft 2026-12-15, awaiting approval.
+Status: approved 2026-12-15.
 
 Replaces the search half of section 6.4 in `2026-12-12-wow-forever-link-bot-design.md`, which
 planned `pg_trgm`. The slash command in that section stays a later extension.
@@ -88,8 +88,9 @@ A search tries these steps in order and stops at the first that finds anything:
 4. **Part with a typo:** the same, within the allowed cost.
 
 Within a step, candidates costing less than 0.5 more than the best are kept. If any candidate
-looks like developer junk (names starting `Test`, `Deprecated`, `OLD`, `Monster -`, `(DNT)` and
-similar), it's dropped unless nothing else is left.
+looks like developer junk, it's dropped unless nothing else is left. Junk means items starting
+`Test `, `QA`, `OLD` or `Monster - `, and any name containing `DNT` as a word or `(test)`. Case
+matters: `OLD` is junk, but 61 real names start with `Old ` (Old Icebeard).
 
 **With no prefix**, each step looks at items and quests together. The kind with the lowest cost
 wins, and items win ties. NPCs and objects always need their prefix. *(My proposal: the request
@@ -214,5 +215,4 @@ item count as the same thing. A menu is limited by its search text and kind, as 
 Docs: the README's "Link expansion" section gains names, with the prefixes.
 
 ## Left to the builder
-Type and function names, the in-memory layout, any pre-filtering that gives the same results, the
-exact junk-name pattern, and the split into tasks.
+Type and function names, the in-memory layout, and the split into tasks.
