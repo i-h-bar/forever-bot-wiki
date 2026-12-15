@@ -635,7 +635,7 @@ fn item_view_reads_like_the_tooltip() {
         "Binds when equipped · Two-Hand · Sword",
         "155 - 233 Damage   Speed 3.60   (53.9 DPS)",
         "+14 Strength · +5 Stamina",
-        "Item Level 57 · Requires Level 52 · Sells for 30g 46s 31c",
+        "Item Level 57 · Requires Level 52 · Vendors for 30g 46s 31c",
         "Known sources",
         "**Dropped by**",
         "Five — Level 10–12 · Durotar · 6.6%",
@@ -904,7 +904,7 @@ fn money_without_coins_is_the_plain_text() {
 fn item_sell_price_uses_coins() {
     let t = text(&render_view(&destiny(), Mode::Public, Some(&COINS)));
     assert!(
-        t.contains("Sells for 30<:coin_gold_v1:1> 46<:coin_silver_v1:2> 31<:coin_copper_v1:3>"),
+        t.contains("Vendors for 30<:coin_gold_v1:1> 46<:coin_silver_v1:2> 31<:coin_copper_v1:3>"),
         "{t}"
     );
 }
